@@ -2,7 +2,7 @@
 
 Agenda de horários do Trendy Style (Brasil): unhas, sobrancelhas e cílios. As clientes agendam pela web, e a Yinalvis, dona e única profissional, gere a agenda num painel com PIN. Em português (padrão) e espanhol.
 
-**Estado:** fase 1 de 4. Reserva pública, painel com PIN e permissões, e base de dados funcionando em ambiente local. Ainda sem WhatsApp e sem publicar.
+**Estado:** publicada em https://agenda.trendy-style.workers.dev. Avisos por WhatsApp já programados, à espera do número novo e das credenciais da Meta (ver [docs/whatsapp.md](docs/whatsapp.md)).
 
 ## O que já faz
 
@@ -26,10 +26,11 @@ Agenda de horários do Trendy Style (Brasil): unhas, sobrancelhas e cílios. As 
 
 ```
 shared/     catálogo (serviços, equipe, horário) e cálculo de datas, usado pela interface e pela API
-worker/     API: horários livres, agendamentos, login com PIN
+worker/     API: horários livres, agendamentos, login com PIN, avisos de WhatsApp e tarefa diária
 src/        interface React
 migrations/ estrutura da base de dados
 scripts/    pin.mjs: definir ou trocar PINs
+docs/       whatsapp.md: avisos, modelos da Meta e configuração
 test/       testes automáticos
 ```
 
@@ -51,7 +52,7 @@ npm run dev                       # abre em http://localhost:5173
 
 ## Próximas fases
 
-2. **WhatsApp:** confirmação ao agendar e lembrete no dia anterior, para a cliente e para a profissional (WhatsApp Cloud API + Cron Triggers).
+2. **WhatsApp:** código pronto (confirmação, lembrete na véspera, mudanças, cancelamentos, aviso e resumo para a Yinalvis). Falta ligar o número novo: [docs/whatsapp.md](docs/whatsapp.md).
 3. **Ajustes:** mover agendamentos arrastando, bloquear horários (férias, pausas), editar serviços e PINs no painel, e uma vista semanal.
 4. **Publicação na Cloudflare** e domínio próprio.
 

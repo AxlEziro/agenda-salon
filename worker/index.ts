@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { MAX_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById } from '../shared/catalog';
 import { isDate, salonNow, slotStarts } from '../shared/time';
 import { newToken, verifyPin } from './pin';
+import { onBooked, onChanged, runDaily, type Appt, type NotifyEnv } from './notify';
 import { bookableDate, candidates, freeSlots, pickStaff, type Taken } from './slots';
 
-type Env = { Bindings: { DB: D1Database }; Variables: { staff: string } };
+type Env = { Bindings: NotifyEnv; Variables: { staff: string } };
 
 const SESSION_DAYS = 30;
 const MAX_FAILURES = 5;
@@ -68,7 +69,8 @@ app.post('/bookings', async (c) => {
     if (isConflict(e)) return bad(c, 'taken', 409);
     throw e;
   }
-  // Fase 2: aqui envia-se a confirmação por WhatsApp à cliente e à profissional.
+  const appt: Appt = { id, date: b.date, start: b.start, staff, service: b.service, name: b.name, phone: b.phone, status: 'ok', lang: b.lang };
+  c.executionCtx.waitUntil(onBooked(c.env, appt, true));
   return c.json({ id, date: b.date, start: b.start, staff, service: b.service }, 201);
 });
 
@@ -180,6 +182,8 @@ app.post('/staff/appointments', adminOnly, async (c) => {
     if (isConflict(e)) return bad(c, 'taken', 409);
     throw e;
   }
+  // Marcação feita no salão: só a confirmação à cliente (se deixou telefone).
+  c.executionCtx.waitUntil(onBooked(c.env, { ...a, id, status: 'ok', lang: 'pt' }, false));
   return c.json({ id }, 201);
 });
 
@@ -194,9 +198,7 @@ const PatchIn = z.object({
 app.patch('/staff/appointments/:id', adminOnly, async (c) => {
   const p = PatchIn.safeParse(await c.req.json().catch(() => null));
   if (!p.success) return bad(c, 'invalid');
-  const cur = await c.env.DB.prepare(`SELECT * FROM appointments WHERE id = ?`).bind(c.req.param('id')).first<{
-    id: string; date: string; start: number; staff: string; service: string; status: string;
-  }>();
+  const cur = await c.env.DB.prepare(`SELECT * FROM appointments WHERE id = ?`).bind(c.req.param('id')).first<Appt>();
   if (!cur) return bad(c, 'not_found', 404);
   const next = { ...cur, ...p.data };
   const moved = next.date !== cur.date || next.start !== cur.start || next.staff !== cur.staff;
@@ -212,7 +214,8 @@ app.patch('/staff/appointments/:id', adminOnly, async (c) => {
     if (isConflict(e)) return bad(c, 'taken', 409);
     throw e;
   }
-  // Fase 2: se a marcação foi movida ou cancelada, avisar a cliente por WhatsApp.
+  if (next.status === 'cancel' && cur.status !== 'cancel') c.executionCtx.waitUntil(onChanged(c.env, next, 'cancelled'));
+  else if (moved && next.status !== 'cancel') c.executionCtx.waitUntil(onChanged(c.env, next, 'moved'));
   return c.json({ ok: true });
 });
 
@@ -224,6 +227,10 @@ app.onError((e, c) => {
 
 export default {
   fetch: app.fetch,
+  // Tarefa diária (ver "triggers" em wrangler.jsonc): lembretes de amanhã e resumo para a Yinalvis.
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(runDaily(env));
+  },
 } satisfies ExportedHandler<Env['Bindings']>;
 
 // Exportado para testes.

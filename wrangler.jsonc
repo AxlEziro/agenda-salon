@@ -15,5 +15,15 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Todos os dias às 13:00 UTC = 10:00 em São Paulo.
+  "triggers": { "crons": ["0 13 * * *"] },
+  "vars": {
+    // Preencher com o "Phone number ID" do número novo (Meta > WhatsApp > API Setup). Não é segredo.
+    "WHATSAPP_PHONE_NUMBER_ID": "",
+    "WHATSAPP_API_VERSION": "v26.0",
+    // WhatsApp do salão, que recebe o aviso de cada nova reserva e o resumo do dia seguinte.
+    "STAFF_NOTIFY_TO": "5518920019745"
+  },
+  // O token fica como segredo, nunca aqui: npx wrangler secret put WHATSAPP_TOKEN
   "observability": { "enabled": true }
 }
