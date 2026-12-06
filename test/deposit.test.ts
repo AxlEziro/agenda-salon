@@ -31,7 +31,7 @@ describe('sinal', () => {
   });
   it('prazo para pagar', () => {
     const now = at('2026-12-08T13:00:00Z');
-    expect(payOverdue('2026-12-08 10:59:00', now)).toBe(true);
-    expect(payOverdue('2026-12-08 11:30:00', now)).toBe(false);
+    expect(payOverdue('2026-12-08 11:59:00', now)).toBe(true);
+    expect(payOverdue('2026-12-08 12:30:00', now)).toBe(false);
   });
 });

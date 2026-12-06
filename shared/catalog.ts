@@ -42,8 +42,8 @@ export const HOURS: Partial<Record<number, [number, number]>> = {
 /* ---------- Sinal (20% por Pix) ---------- */
 /** Percentagem do preço que se paga para garantir o horário. */
 export const DEPOSIT_PERCENT = 20;
-/** Horas que a cliente tem para pagar o sinal (proposta do Claude, por confirmar). */
-export const PAY_HOURS = 2;
+/** Horas que a cliente tem para pagar o sinal (confirmado pelo Alex). */
+export const PAY_HOURS = 1;
 /** O sinal é devolvido se a cliente cancelar com pelo menos estas horas de antecedência. */
 export const REFUND_HOURS = 24;
 /** Chave Pix do salão. É o telefone do salão (dado pelo Alex). Vazia = sinal desligado. */
