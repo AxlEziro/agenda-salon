@@ -47,7 +47,7 @@ export const CATEGORIES: Record<CategoryId, Text> = {
   lashes: { pt: 'Cílios', es: 'Pestañas' },
 };
 
-// Lista de serviços provisória: confirmar com a Yinalvis os nomes exatos.
+// Serviços confirmados pelo Alex (2026-12-06).
 export const SERVICES: Service[] = [
   { id: 'mani', cat: 'nails', name: { pt: 'Manicure', es: 'Manicura' }, by: ['yi'] },
   { id: 'pedi', cat: 'nails', name: { pt: 'Pedicure', es: 'Pedicura' }, by: ['yi'] },
