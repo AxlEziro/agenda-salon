@@ -1,0 +1,184 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { CATEGORIES, MAX_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
+import { addDays, hm, openHours, salonNow } from '../shared/time';
+import { api, ApiError, type FreeSlot } from './api';
+import { cap, longDate, useT } from './i18n';
+
+const firstOpen = (from: string) => {
+  for (let i = 0; i <= MAX_DAYS_AHEAD; i++) if (openHours(addDays(from, i))) return addDays(from, i);
+  return from;
+};
+
+interface Done { date: string; start: number; staff: string; service: string; name: string }
+
+export default function Booking() {
+  const { t, lang } = useT();
+  const today = salonNow().date;
+  const [service, setService] = useState<string | null>(null);
+  const [staff, setStaff] = useState('any');
+  const [date, setDate] = useState(() => firstOpen(today));
+  const [start, setStart] = useState<number | null>(null);
+  const [slots, setSlots] = useState<FreeSlot[] | null>(null);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState('');
+  const [sending, setSending] = useState(false);
+  const [done, setDone] = useState<Done | null>(null);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    if (!service) return;
+    let live = true;
+    setSlots(null);
+    api.slots(date, service, staff).then(
+      (s) => live && setSlots(s),
+      () => live && setSlots([]),
+    );
+    return () => { live = false; };
+  }, [service, staff, date, reload]);
+
+  const svc = service ? serviceById(service) : null;
+  const pros = STAFF.filter((p) => !svc || svc.by.includes(p.id));
+  const days = Array.from({ length: MAX_DAYS_AHEAD + 1 }, (_, i) => addDays(today, i));
+
+  function pickService(id: string) {
+    setService(id);
+    setStart(null);
+    if (staff !== 'any' && !serviceById(id)!.by.includes(staff)) setStaff('any');
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!service || start == null) return;
+    if (name.trim().length < 2) return setErr(t.errName);
+    const digits = phone.replace(/\D/g, '').length;
+    if (digits < 10 || digits > 15) return setErr(t.errPhone);
+    setErr('');
+    setSending(true);
+    try {
+      const r = await api.book({ service, staff, date, start, name: name.trim(), phone: phone.trim(), note: note.trim(), lang });
+      setDone({ ...r, name: name.trim() });
+      setName(''); setPhone(''); setNote(''); setStart(null);
+      setReload((n) => n + 1);
+    } catch (x) {
+      if (x instanceof ApiError && x.code === 'taken') {
+        setErr(t.errTaken);
+        setStart(null);
+        setReload((n) => n + 1);
+      } else setErr(t.errServer);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const group = (from: number, to: number, label: string) => {
+    const xs = (slots ?? []).filter((s) => s.start >= from && s.start < to);
+    if (!xs.length) return null;
+    return (
+      <>
+        <div className="cat">{label}</div>
+        <div className="slots">
+          {xs.map((s) => (
+            <button key={s.start} className="slot" aria-pressed={s.start === start} onClick={() => setStart(s.start)}>{hm(s.start)}</button>
+          ))}
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <div className="book">
+      <div>
+        <section className="step">
+          <h2><span>1</span> {t.stepService}</h2>
+          {(Object.keys(CATEGORIES) as CategoryId[]).map((c) => (
+            <div key={c}>
+              <div className="cat">{CATEGORIES[c][lang]}</div>
+              <div className="svcs">
+                {SERVICES.filter((s) => s.cat === c).map((s) => (
+                  <button key={s.id} className="svc" aria-pressed={s.id === service} onClick={() => pickService(s.id)}>{s.name[lang]}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+        <section className="step">
+          <h2><span>2</span> {t.stepStaff}</h2>
+          <div className="chips">
+            <button className="chip" aria-pressed={staff === 'any'} onClick={() => { setStaff('any'); setStart(null); }}>{t.any}</button>
+            {pros.map((p) => (
+              <button key={p.id} className="chip" aria-pressed={staff === p.id} onClick={() => { setStaff(p.id); setStart(null); }}>
+                <i className="dot" style={{ background: p.color }} />{p.name}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="step">
+          <h2><span>3</span> {t.stepDay}</h2>
+          <div className="days">
+            {days.map((d) => {
+              const dd = new Date(d + 'T12:00:00Z');
+              const open = !!openHours(d);
+              return (
+                <button key={d} className="day" disabled={!open} aria-pressed={d === date} onClick={() => { setDate(d); setStart(null); }}>
+                  <small>{t.dow[dd.getUTCDay()]}</small>
+                  <strong>{dd.getUTCDate()}</strong>
+                  <small>{open ? t.months[dd.getUTCMonth()].slice(0, 3) : t.closed}</small>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+        <section className="step">
+          <h2><span>4</span> {t.stepTime}</h2>
+          {!service ? (
+            <div className="empty">{t.pickService}</div>
+          ) : slots === null ? (
+            <div className="empty">{t.loading}</div>
+          ) : !slots.length ? (
+            <div className="empty">{t.noSlots}</div>
+          ) : (
+            <>
+              {group(0, 720, t.morning)}
+              {group(720, 1440, t.afternoon)}
+            </>
+          )}
+        </section>
+      </div>
+
+      <aside className="sum" aria-live="polite">
+        {done ? (
+          <div className="ok">
+            <h2>{t.booked}</h2>
+            <p>
+              {t.bookedText(done.name, longDate(t, lang, done.date), hm(done.start), serviceById(done.service)!.name[lang], staffById(done.staff)!.name)}
+            </p>
+            <p className="note">{t.bookedNote}</p>
+            <button className="btn wide" onClick={() => setDone(null)}>{t.again}</button>
+          </div>
+        ) : (
+          <>
+            <h2>{t.yourBooking}</h2>
+            <dl>
+              <dt>{t.stepService}</dt><dd>{svc ? svc.name[lang] : '—'}</dd>
+              <dt>{t.with}</dt><dd>{staff === 'any' ? `${t.any}` : staffById(staff)!.name}</dd>
+              <dt>{t.day}</dt><dd>{cap(longDate(t, lang, date))}</dd>
+              <dt>{t.time}</dt><dd>{start != null ? hm(start) : '—'}</dd>
+            </dl>
+            <form onSubmit={submit} noValidate>
+              <label htmlFor="bn">{t.name}</label>
+              <input id="bn" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+              <label htmlFor="bp">{t.whatsapp}</label>
+              <input id="bp" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 9 9999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <label htmlFor="bo">{t.comment}</label>
+              <textarea id="bo" placeholder={t.commentPh} value={note} onChange={(e) => setNote(e.target.value)} />
+              <button className="btn wide" disabled={!svc || start == null || sending}>{sending ? t.sending : t.confirm}</button>
+              <p className="err" role="alert">{err}</p>
+            </form>
+          </>
+        )}
+      </aside>
+    </div>
+  );
+}

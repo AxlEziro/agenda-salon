@@ -1,0 +1,360 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { SERVICES, STAFF, serviceById, staffById } from '../shared/catalog';
+import { addDays, hm, openHours, salonNow, slotStarts } from '../shared/time';
+import { api, ApiError, session, type Appointment } from './api';
+import { cap, longDate, useT, type Dict } from './i18n';
+
+export default function Panel() {
+  const [me, setMe] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!session.token) return setMe(null);
+    api.me().then(setMe, () => { session.set(null); setMe(null); });
+  }, []);
+
+  if (me === undefined) return null;
+  if (!me) return <Login onIn={setMe} />;
+  return <Day me={me} onOut={() => { api.logout().catch(() => {}); session.set(null); setMe(null); }} />;
+}
+
+function Login({ onIn }: { onIn: (s: string) => void }) {
+  const { t } = useT();
+  const [who, setWho] = useState(STAFF[0].id);
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState('');
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const r = await api.login(who, pin);
+      session.set(r.token);
+      onIn(r.staff);
+    } catch (x) {
+      setErr(x instanceof ApiError && x.code === 'locked' ? t.errLocked : t.errPin);
+      setPin('');
+    }
+  }
+
+  return (
+    <div className="card" style={{ maxWidth: 420 }}>
+      <h3>{t.login}</h3>
+      <p className="note">{t.loginText}</p>
+      <div className="chips">
+        {STAFF.map((s) => (
+          <button key={s.id} className="chip" aria-pressed={s.id === who} onClick={() => { setWho(s.id); setErr(''); }}>
+            <i className="dot" style={{ background: s.color }} />{s.name}
+          </button>
+        ))}
+      </div>
+      <form onSubmit={submit}>
+        <label htmlFor="pin">{t.pin}</label>
+        <input id="pin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} autoFocus />
+        <button className="btn wide" disabled={pin.length < 4}>{t.enter}</button>
+        <p className="err" role="alert">{err}</p>
+      </form>
+    </div>
+  );
+}
+
+const errText = (t: Dict, x: unknown) => {
+  const code = x instanceof ApiError ? x.code : 'server';
+  return ({ taken: t.errSlotTaken, not_offered: t.errNotOffered, closed: t.errClosed } as Record<string, string>)[code] ?? t.errServer;
+};
+
+type Dialog = { kind: 'new'; staff: string; start: number } | { kind: 'appt'; a: Appointment } | null;
+
+function Day({ me, onOut }: { me: string; onOut: () => void }) {
+  const { t, lang } = useT();
+  const admin = !!staffById(me)?.admin;
+  const today = salonNow().date;
+  const [date, setDate] = useState(today);
+  const [appts, setAppts] = useState<Appointment[]>([]);
+  const [recent, setRecent] = useState<Appointment[]>([]);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
+
+  const load = useCallback(() => {
+    api.agenda(date).then(setAppts, () => setAppts([]));
+    api.recent().then(setRecent, () => setRecent([]));
+  }, [date]);
+  useEffect(load, [load]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  const visible = admin ? STAFF : STAFF.filter((s) => s.id === me);
+  const starts = slotStarts(date);
+  const capacity = starts.length * visible.length;
+
+  async function setStatus(a: Appointment, status: Appointment['status']) {
+    const prev = a.status;
+    await api.update(a.id, { status });
+    setDialog(null);
+    load();
+    setToast({
+      msg: `${a.name}: ${t.statuses[status]}`,
+      undo: () => api.update(a.id, { status: prev }).then(load, () => setToast({ msg: t.errSlotTaken })),
+    });
+  }
+
+  return (
+    <>
+      <div className="bar">
+        <div className="nav2">
+          <button className="sq" aria-label={t.prevDay} onClick={() => setDate(addDays(date, -1))}>‹</button>
+          <button className="sq" aria-label={t.nextDay} onClick={() => setDate(addDays(date, 1))}>›</button>
+          <h2>{cap(longDate(t, lang, date))}</h2>
+          {date !== today && <button className="btn ghost" onClick={() => setDate(today)}>{t.today}</button>}
+        </div>
+        <div className="stats">
+          <div><b>{appts.length}</b>{t.appts}</div>
+          <div><b>{capacity ? Math.round((appts.length / capacity) * 100) : 0} %</b>{t.occupied}</div>
+        </div>
+        <div className="nav2">
+          <span className="note" style={{ margin: 0 }}>{t.hello}, {staffById(me)!.name}</span>
+          <button className="btn ghost" onClick={onOut}>{t.logout}</button>
+          {admin && starts.length > 0 && <button className="btn" onClick={() => setDialog({ kind: 'new', staff: me, start: starts[0] })}>{t.newAppt}</button>}
+        </div>
+      </div>
+
+      <div className="panel">
+        <div>
+          {!openHours(date) ? (
+            <div className="empty">{t.closedDay}</div>
+          ) : (
+            <div className="scroll">
+              <div className="grid" style={{ gridTemplateColumns: `56px repeat(${visible.length}, minmax(140px, 1fr))` }}>
+                <div className="gh" />
+                {visible.map((s) => (
+                  <div key={s.id} className="gh">
+                    <i className="dot" style={{ background: s.color }} />
+                    <span>{s.name}<small>{s.role[lang]}</small></span>
+                  </div>
+                ))}
+                {starts.map((start) => (
+                  <Row key={start} start={start} staff={visible.map((s) => s.id)} appts={appts} admin={admin} onOpen={setDialog} />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <div>
+          <div className="card">
+            <h3>{t.recentWeb}</h3>
+            {recent.length ? (
+              <ul className="list">
+                {recent.map((a) => {
+                  const d = new Date(a.date + 'T12:00:00Z');
+                  return (
+                    <li key={a.id}>
+                      <time>{d.getUTCDate()} {t.months[d.getUTCMonth()].slice(0, 3)} · {hm(a.start)}</time>
+                      <span>{a.name}<br /><small>{serviceById(a.service)?.name[lang]} · {staffById(a.staff)?.name}</small></span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="note">{t.noRecent}</p>
+            )}
+          </div>
+          <div className="card">
+            <h3>{t.howTo}</h3>
+            <p className="note" style={{ margin: 0 }}>{admin ? t.howAdmin : t.howViewer}</p>
+          </div>
+        </div>
+      </div>
+
+      {dialog?.kind === 'new' && (
+        <NewDialog date={date} staff={dialog.staff} start={dialog.start} onClose={() => setDialog(null)} onSaved={(d) => { setDialog(null); setDate(d); load(); }} />
+      )}
+      {dialog?.kind === 'appt' && (
+        <ApptDialog a={dialog.a} admin={admin} onClose={() => setDialog(null)} onStatus={setStatus} onMoved={() => { setDialog(null); load(); }} />
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          <span>{toast.msg}</span>
+          {toast.undo && <button onClick={() => { toast.undo!(); setToast(null); }}>{lang === 'pt' ? 'Desfazer' : 'Deshacer'}</button>}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Row({ start, staff, appts, admin, onOpen }: { start: number; staff: string[]; appts: Appointment[]; admin: boolean; onOpen: (d: Dialog) => void }) {
+  const { t, lang } = useT();
+  return (
+    <>
+      <div className="tc">{hm(start)}</div>
+      {staff.map((s) => {
+        const a = appts.find((x) => x.staff === s && x.start === start);
+        const color = staffById(s)!.color;
+        return (
+          <div key={s} className="cell">
+            {a ? (
+              <button className={'ap ' + (a.status === 'done' ? 'done' : a.status === 'miss' ? 'miss' : '')} style={{ background: color }} onClick={() => onOpen({ kind: 'appt', a })}>
+                {a.source === 'web' && <span className="tag">{t.web}</span>}
+                <b>{a.name}</b>
+                {serviceById(a.service)?.name[lang]}
+              </button>
+            ) : admin ? (
+              <button className="add" aria-label={`${t.newAppt} ${hm(start)} ${staffById(s)!.name}`} onClick={() => onOpen({ kind: 'new', staff: s, start })}>+</button>
+            ) : null}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function Modal({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [onClose]);
+  return (
+    <div className="ov" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dlg" role="dialog" aria-modal="true">{children}</div>
+    </div>
+  );
+}
+
+function NewDialog({ date: d0, staff: s0, start: t0, onClose, onSaved }: { date: string; staff: string; start: number; onClose: () => void; onSaved: (date: string) => void }) {
+  const { t, lang } = useT();
+  const [date, setDate] = useState(d0);
+  const [staff, setStaff] = useState(s0);
+  const offered = SERVICES.filter((s) => s.by.includes(staff));
+  const [service, setService] = useState(offered[0]?.id ?? '');
+  const [start, setStart] = useState(t0);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState('');
+  const starts = slotStarts(date);
+
+  useEffect(() => {
+    if (!offered.some((s) => s.id === service)) setService(offered[0]?.id ?? '');
+  }, [staff]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return setErr(t.errName);
+    try {
+      await api.create({ date, staff, service, start, name: name.trim(), phone: phone.trim(), note: note.trim() });
+      onSaved(date);
+    } catch (x) {
+      setErr(errText(t, x));
+    }
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <h3>{t.newAppt}</h3>
+      <form onSubmit={submit}>
+        <div className="g2">
+          <div><label htmlFor="nd">{t.day}</label><input id="nd" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+          <div>
+            <label htmlFor="nt">{t.time}</label>
+            <select id="nt" value={start} onChange={(e) => setStart(+e.target.value)}>
+              {starts.map((m) => <option key={m} value={m}>{hm(m)}</option>)}
+            </select>
+          </div>
+        </div>
+        <label htmlFor="ns">{t.stepStaff}</label>
+        <select id="ns" value={staff} onChange={(e) => setStaff(e.target.value)}>
+          {STAFF.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <label htmlFor="nv">{t.stepService}</label>
+        <select id="nv" value={service} onChange={(e) => setService(e.target.value)}>
+          {offered.map((s) => <option key={s.id} value={s.id}>{s.name[lang]}</option>)}
+        </select>
+        <div className="g2">
+          <div><label htmlFor="nn">{t.client}</label><input id="nn" value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div><label htmlFor="np">{t.whatsapp}</label><input id="np" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+        </div>
+        <label htmlFor="no">{t.note}</label>
+        <input id="no" value={note} onChange={(e) => setNote(e.target.value)} />
+        <p className="err" role="alert">{err}</p>
+        <div className="row">
+          <button type="button" className="btn ghost" onClick={onClose}>{t.cancel}</button>
+          <button className="btn">{t.save}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
+  a: Appointment; admin: boolean; onClose: () => void; onStatus: (a: Appointment, s: Appointment['status']) => void; onMoved: () => void;
+}) {
+  const { t, lang } = useT();
+  const [moving, setMoving] = useState(false);
+  const [date, setDate] = useState(a.date);
+  const [start, setStart] = useState(a.start);
+  const [staff, setStaff] = useState(a.staff);
+  const [err, setErr] = useState('');
+  const svc = serviceById(a.service)!;
+
+  async function move(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.update(a.id, { date, start, staff });
+      onMoved();
+    } catch (x) {
+      setErr(errText(t, x));
+    }
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <h3>{a.name}</h3>
+      <dl>
+        <dt>{t.stepService}</dt><dd>{svc.name[lang]}</dd>
+        <dt>{t.when}</dt><dd>{cap(longDate(t, lang, a.date))}, {hm(a.start)}</dd>
+        <dt>{t.with}</dt><dd>{staffById(a.staff)?.name}</dd>
+        <dt>{t.whatsapp}</dt><dd>{a.phone || '—'}</dd>
+        <dt>{t.source}</dt><dd>{a.source === 'web' ? t.sourceWeb : t.sourceSalon}</dd>
+        <dt>{t.status}</dt><dd>{t.statuses[a.status]}</dd>
+        {a.note && <><dt>{t.note}</dt><dd>{a.note}</dd></>}
+      </dl>
+      {admin && !moving && (
+        <>
+          <div className="row">
+            <button className="btn" onClick={() => onStatus(a, 'done')}>{t.markDone}</button>
+            <button className="btn ghost" onClick={() => onStatus(a, 'miss')}>{t.markMiss}</button>
+          </div>
+          <div className="row">
+            <button className="btn ghost" onClick={() => setMoving(true)}>{t.move}</button>
+            <button className="btn ghost" onClick={() => onStatus(a, 'cancel')}>{t.cancelAppt}</button>
+          </div>
+        </>
+      )}
+      {admin && moving && (
+        <form onSubmit={move}>
+          <div className="g2">
+            <div><label htmlFor="md">{t.day}</label><input id="md" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+            <div>
+              <label htmlFor="mt">{t.time}</label>
+              <select id="mt" value={start} onChange={(e) => setStart(+e.target.value)}>
+                {slotStarts(date).map((m) => <option key={m} value={m}>{hm(m)}</option>)}
+              </select>
+            </div>
+          </div>
+          <label htmlFor="ms">{t.stepStaff}</label>
+          <select id="ms" value={staff} onChange={(e) => setStaff(e.target.value)}>
+            {STAFF.filter((s) => svc.by.includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <p className="err" role="alert">{err}</p>
+          <div className="row">
+            <button type="button" className="btn ghost" onClick={() => setMoving(false)}>{t.cancel}</button>
+            <button className="btn">{t.saveMove}</button>
+          </div>
+        </form>
+      )}
+      <div className="row"><button className="btn ghost" onClick={onClose}>{t.close}</button></div>
+    </Modal>
+  );
+}

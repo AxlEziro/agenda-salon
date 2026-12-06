@@ -1,0 +1,62 @@
+# Agenda online · Viviana Crispin
+
+Agenda de horários do salão Viviana Crispin (Brasil). As clientes agendam pela web, e a equipe acompanha a agenda num painel com PIN. Em português (padrão) e espanhol.
+
+**Estado:** fase 1 de 4. Reserva pública, painel com PIN e permissões, e base de dados funcionando em ambiente local. Ainda sem WhatsApp e sem publicar.
+
+## O que já faz
+
+- **Agendamento público:** a cliente escolhe o serviço, a profissional (ou "sem preferência"), o dia e o horário, e deixa o nome e o WhatsApp. Não precisa de conta.
+- **Horário:** de terça a sábado, das 7:00 às 16:00, em blocos de 1 hora (suposição até termos as durações reais).
+  - Agendamentos online só a partir de 1 hora de antecedência e até 30 dias à frente.
+  - Duas pessoas nunca ficam com o mesmo horário da mesma profissional: a base de dados impede, mesmo se agendarem ao mesmo tempo.
+- **Painel do salão:** a agenda do dia, com uma coluna por profissional.
+  - **Viviana:** vê tudo, marca, move, cancela e marca como atendido ou como falta.
+  - **Mayara e Yinalvis:** veem só a própria agenda, sem poder alterar nada. A API também recusa.
+- **PIN:** guardado só como hash (PBKDF2). Depois de 5 tentativas erradas, o acesso dessa pessoa fica bloqueado por 15 minutos. A sessão dura 30 dias.
+
+## Tecnologia
+
+| Parte | Ferramenta |
+|---|---|
+| Interface | React 19 + TypeScript + Vite |
+| API | Cloudflare Workers + Hono + zod |
+| Base de dados | Cloudflare D1 (SQLite) |
+| Testes | Vitest |
+
+```
+shared/     catálogo (serviços, equipe, horário) e cálculo de datas, usado pela interface e pela API
+worker/     API: horários livres, agendamentos, login com PIN
+src/        interface React
+migrations/ estrutura da base de dados
+scripts/    pin.mjs: definir ou trocar PINs
+test/       testes automáticos
+```
+
+As datas são guardadas na hora do salão (São Paulo), porque só existe um salão e o Brasil não tem horário de verão.
+
+## Rodar no computador
+
+Requer Node 20 ou mais recente.
+
+```bash
+npm install
+npm run db:migrate:local          # cria a base de dados local
+npm run pin -- vi 1111            # PIN da Viviana (exemplo)
+npm run pin -- my 2222            # Mayara
+npm run pin -- yi 3333            # Yinalvis
+npm run dev                       # abre em http://localhost:5173
+```
+
+- `npm test`: testes automáticos.
+- `npm run typecheck`: verificação de tipos.
+
+## Próximas fases
+
+2. **WhatsApp:** confirmação ao agendar e lembrete no dia anterior, para a cliente e para a profissional (WhatsApp Cloud API + Cron Triggers).
+3. **Ajustes:** mover agendamentos arrastando, bloquear horários (férias, pausas), editar serviços e PINs no painel, e uma vista semanal.
+4. **Publicação na Cloudflare** e domínio próprio.
+
+## Segurança
+
+Este repositório é público. Nunca se guardam aqui PINs, tokens do WhatsApp nem dados de clientes. Os segredos vão em variáveis de ambiente da Cloudflare (`wrangler secret put`), e localmente em `.dev.vars`, que o git ignora.
