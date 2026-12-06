@@ -3,6 +3,7 @@
 // Sem --remote altera a base de dados local (desenvolvimento).
 import { execFileSync } from 'node:child_process';
 import { webcrypto as crypto } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 const [staff, pin, flag] = process.argv.slice(2);
 if (!['vi', 'my', 'yi'].includes(staff) || !/^\d{4,6}$/.test(pin ?? '')) {
@@ -18,5 +19,7 @@ const b64 = (u) => Buffer.from(u).toString('base64');
 const hash = `pbkdf2$${ITER}$${b64(salt)}$${b64(bits)}`;
 
 const sql = `INSERT INTO staff_pins (staff, hash) VALUES ('${staff}', '${hash}') ON CONFLICT(staff) DO UPDATE SET hash = excluded.hash; DELETE FROM sessions WHERE staff = '${staff}';`;
-execFileSync('npx', ['wrangler', 'd1', 'execute', 'agenda', flag === '--remote' ? '--remote' : '--local', '--command', sql], { stdio: 'inherit' });
+// Chama o wrangler diretamente com o próprio Node (funciona igual no Windows, macOS e Linux).
+const wrangler = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js', import.meta.url));
+execFileSync(process.execPath, [wrangler, 'd1', 'execute', 'agenda', flag === '--remote' ? '--remote' : '--local', '--command', sql], { stdio: 'inherit' });
 console.log(`PIN de ${staff} atualizado${flag === '--remote' ? ' em produção' : ' (local)'}. As sessões abertas dessa pessoa foram fechadas.`);
