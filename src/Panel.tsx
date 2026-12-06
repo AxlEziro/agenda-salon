@@ -203,7 +203,7 @@ function Row({ start, staff, appts, admin, onOpen }: { start: number; staff: str
             {a ? (
               <button className={'ap ' + (a.status === 'done' ? 'done' : a.status === 'miss' ? 'miss' : '')} style={{ background: color }} onClick={() => onOpen({ kind: 'appt', a })}>
                 {a.source === 'web' && <span className="tag">{t.web}</span>}
-                <b>{a.name}</b>
+                <b>{a.has_photo ? '📷 ' : ''}{a.name}</b>
                 {serviceById(a.service)?.name[lang]}
               </button>
             ) : admin ? (
@@ -306,6 +306,14 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
   const [staff, setStaff] = useState(a.staff);
   const [err, setErr] = useState('');
   const svc = serviceById(a.service)!;
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!a.has_photo) return;
+    let url: string | null = null;
+    api.photo(a.id).then((u) => { url = u; setPhotoUrl(u); }).catch(() => {});
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [a.id, a.has_photo]);
 
   async function move(e: FormEvent) {
     e.preventDefault();
@@ -329,6 +337,11 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
         <dt>{t.status}</dt><dd>{t.statuses[a.status]}</dd>
         {a.note && <><dt>{t.note}</dt><dd>{a.note}</dd></>}
       </dl>
+      {photoUrl && (
+        <a className="photo-prev" href={photoUrl} target="_blank" rel="noreferrer">
+          <img src={photoUrl} alt={t.photo} />
+        </a>
+      )}
       {admin && <WaButtons a={a} />}
       {admin && !moving && (
         <>

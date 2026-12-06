@@ -47,7 +47,21 @@ const BookingIn = z.object({
   phone,
   note: z.string().trim().max(300).default(''),
   lang: z.enum(['pt', 'es']).default('pt'),
+  /** Foto opcional do design, como data URL JPEG/PNG/WebP já reduzida no navegador. */
+  photo: z.string().max(1_400_000).optional(),
 });
+
+const MAX_PHOTO_BYTES = 1_000_000;
+
+/** data:image/jpeg;base64,... -> bytes, ou null se não for uma imagem aceitável. */
+export function decodePhoto(dataUrl: string): { mime: string; bytes: Uint8Array } | null {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (!m) return null;
+  let bin: string;
+  try { bin = atob(m[2]); } catch { return null; }
+  if (bin.length > MAX_PHOTO_BYTES) return null;
+  return { mime: m[1], bytes: Uint8Array.from(bin, (ch) => ch.charCodeAt(0)) };
+}
 
 app.post('/bookings', async (c) => {
   const p = BookingIn.safeParse(await c.req.json().catch(() => null));
@@ -57,14 +71,21 @@ app.post('/bookings', async (c) => {
   const taken = await takenOn(c.env.DB, b.date);
   const slot = freeSlots(b.date, b.service, b.staff, taken).find((s) => s.start === b.start);
   if (!slot) return bad(c, 'taken', 409);
+  const photo = b.photo ? decodePhoto(b.photo) : null;
+  if (b.photo && !photo) return bad(c, 'photo');
   const staff = b.staff === 'any' ? pickStaff(slot.staff, taken)! : b.staff;
   const id = crypto.randomUUID();
   try {
-    await c.env.DB.prepare(
+    const insert = c.env.DB.prepare(
       `INSERT INTO appointments (id, date, start, staff, service, name, phone, note, source, lang) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'web', ?)`,
-    )
-      .bind(id, b.date, b.start, staff, b.service, b.name, b.phone, b.note, b.lang)
-      .run();
+    ).bind(id, b.date, b.start, staff, b.service, b.name, b.phone, b.note, b.lang);
+    if (photo) {
+      // Na mesma transação: ou fica a marcação com a foto, ou nada.
+      await c.env.DB.batch([
+        insert,
+        c.env.DB.prepare(`INSERT INTO photos (appointment_id, mime, data, created_at) VALUES (?, ?, ?, ?)`).bind(id, photo.mime, photo.bytes, Date.now()),
+      ]);
+    } else await insert.run();
   } catch (e) {
     if (isConflict(e)) return bad(c, 'taken', 409);
     throw e;
@@ -129,11 +150,26 @@ app.get('/staff/agenda', async (c) => {
   if (!isDate(date)) return bad(c, 'invalid');
   const me = c.get('staff');
   const admin = staffById(me)!.admin;
-  const sql = `SELECT id, date, start, staff, service, name, phone, note, source, status, lang, created_at FROM appointments
+  const sql = `SELECT id, date, start, staff, service, name, phone, note, source, status, lang, created_at,
+                      EXISTS (SELECT 1 FROM photos p WHERE p.appointment_id = appointments.id) AS has_photo
+               FROM appointments
                WHERE date = ? AND status <> 'cancel' ${admin ? '' : 'AND staff = ?'} ORDER BY start`;
   const st = c.env.DB.prepare(sql);
   const r = await (admin ? st.bind(date) : st.bind(date, me)).all();
   return c.json({ appointments: r.results });
+});
+
+/** Foto de referência de uma marcação (só para quem pode ver essa marcação). */
+app.get('/staff/photo/:id', async (c) => {
+  const me = c.get('staff');
+  const row = await c.env.DB.prepare(
+    `SELECT p.mime, p.data, a.staff FROM photos p JOIN appointments a ON a.id = p.appointment_id WHERE p.appointment_id = ?`,
+  )
+    .bind(c.req.param('id'))
+    .first<{ mime: string; data: ArrayBuffer | number[]; staff: string }>();
+  if (!row || (!staffById(me)!.admin && row.staff !== me)) return bad(c, 'not_found', 404);
+  const bytes = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : new Uint8Array(row.data);
+  return new Response(bytes, { headers: { 'Content-Type': row.mime, 'Cache-Control': 'private, max-age=3600' } });
 });
 
 /** Últimas reservas feitas pela web (as próximas, ainda por atender). */

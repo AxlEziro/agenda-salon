@@ -3,6 +3,7 @@ import { CATEGORIES, MAX_DAYS_AHEAD, MIN_DAYS_AHEAD, SERVICES, STAFF, serviceByI
 import { addDays, hm, openHours, salonNow } from '../shared/time';
 import { api, ApiError, type FreeSlot } from './api';
 import { cap, longDate, useT } from './i18n';
+import { shrinkPhoto } from './photo';
 
 const firstOpen = (from: string) => {
   for (let i = MIN_DAYS_AHEAD; i <= MAX_DAYS_AHEAD; i++) if (openHours(addDays(from, i))) return addDays(from, i);
@@ -22,6 +23,8 @@ export default function Booking() {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [err, setErr] = useState('');
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
@@ -59,12 +62,13 @@ export default function Booking() {
     setErr('');
     setSending(true);
     try {
-      const r = await api.book({ service, staff, date, start, name: name.trim(), phone: phone.trim(), note: note.trim(), lang });
+      const r = await api.book({ service, staff, date, start, name: name.trim(), phone: phone.trim(), note: note.trim(), lang, ...(photo ? { photo } : {}) });
       setDone({ ...r, name: name.trim() });
-      setName(''); setPhone(''); setNote(''); setStart(null);
+      setName(''); setPhone(''); setNote(''); setPhoto(null); setStart(null);
       setReload((n) => n + 1);
     } catch (x) {
-      if (x instanceof ApiError && x.code === 'taken') {
+      if (x instanceof ApiError && x.code === 'photo') setErr(t.errPhoto);
+      else if (x instanceof ApiError && x.code === 'taken') {
         setErr(t.errTaken);
         setStart(null);
         setReload((n) => n + 1);
@@ -175,7 +179,23 @@ export default function Booking() {
               <input id="bp" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 9 9999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} />
               <label htmlFor="bo">{t.comment}</label>
               <textarea id="bo" placeholder={t.commentPh} value={note} onChange={(e) => setNote(e.target.value)} />
-              <button className="btn wide" disabled={!svc || start == null || sending}>{sending ? t.sending : t.confirm}</button>
+              <label htmlFor="bf">{t.photo}</label>
+              <p className="hint">{t.photoHint}</p>
+              {photo ? (
+                <div className="photo-prev">
+                  <img src={photo} alt={t.photo} />
+                  <button type="button" className="btn ghost" onClick={() => setPhoto(null)}>{t.photoRemove}</button>
+                </div>
+              ) : (
+                <input id="bf" type="file" accept="image/*" disabled={photoBusy} onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  setPhotoBusy(true);
+                  try { setPhoto(await shrinkPhoto(f)); setErr(''); } catch { setErr(t.errPhoto); } finally { setPhotoBusy(false); }
+                }} />
+              )}
+              <button className="btn wide" disabled={!svc || start == null || sending || photoBusy}>{sending ? t.sending : t.confirm}</button>
               <p className="err" role="alert">{err}</p>
             </form>
           </>

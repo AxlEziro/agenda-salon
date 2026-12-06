@@ -10,6 +10,7 @@ export interface Appointment {
   source: 'web' | 'salon';
   status: 'ok' | 'done' | 'miss' | 'cancel';
   lang?: string;
+  has_photo?: number;
   created_at: string;
 }
 export interface FreeSlot {
@@ -48,7 +49,7 @@ const q = (o: Record<string, string>) => '?' + new URLSearchParams(o).toString()
 export const api = {
   today: () => call<{ today: string }>('GET', '/catalog').then((r) => r.today),
   slots: (date: string, service: string, staff: string) => call<{ slots: FreeSlot[] }>('GET', '/slots' + q({ date, service, staff })).then((r) => r.slots),
-  book: (b: { service: string; staff: string; date: string; start: number; name: string; phone: string; note: string; lang: string }) =>
+  book: (b: { service: string; staff: string; date: string; start: number; name: string; phone: string; note: string; lang: string; photo?: string }) =>
     call<{ id: string; date: string; start: number; staff: string; service: string }>('POST', '/bookings', b),
   login: (staff: string, pin: string) => call<{ token: string; staff: string }>('POST', '/login', { staff, pin }),
   me: () => call<{ staff: string }>('GET', '/staff/me').then((r) => r.staff),
@@ -57,5 +58,10 @@ export const api = {
   recent: () => call<{ appointments: Appointment[] }>('GET', '/staff/recent').then((r) => r.appointments),
   create: (a: { service: string; staff: string; date: string; start: number; name: string; phone: string; note: string }) =>
     call<{ id: string }>('POST', '/staff/appointments', a),
+  photo: async (id: string) => {
+    const r = await fetch('/api/staff/photo/' + id, { headers: { Authorization: 'Bearer ' + session.token } });
+    if (!r.ok) throw new ApiError('photo', r.status);
+    return URL.createObjectURL(await r.blob());
+  },
   update: (id: string, p: Partial<Pick<Appointment, 'status' | 'date' | 'start' | 'staff'>>) => call('PATCH', '/staff/appointments/' + id, p),
 };
