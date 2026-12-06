@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CATEGORIES, PAY_HOURS, PIX_KEY, PIX_NAME, REFUND_HOURS, SALON_WHATSAPP, MAX_DAYS_AHEAD, MIN_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
+import { CATEGORIES, PAY_HOURS, PIX_KEY, PIX_NAME, REFUND_HOURS, SALON_WHATSAPP, MAX_DAYS_AHEAD, MIN_DAYS_AHEAD, STAFF, activeServices, serviceById, staffById, type CategoryId } from '../shared/catalog';
 import { addDays, hm, openHours, salonNow } from '../shared/time';
-import { api, ApiError, designUrl, type Design, type FreeSlot } from './api';
+import { api, ApiError, designUrl, manageUrl, type Design, type FreeSlot } from './api';
 import { cap, longDate, useT } from './i18n';
 import { shrinkPhoto } from './photo';
 import { depositCents, money } from '../shared/deposit';
@@ -11,7 +11,7 @@ const firstOpen = (from: string) => {
   return from;
 };
 
-interface Done { date: string; start: number; staff: string; service: string; name: string; deposit_cents: number }
+interface Done { id: string; token: string; date: string; start: number; staff: string; service: string; name: string; deposit_cents: number }
 
 export default function Booking() {
   const { t, lang } = useT();
@@ -49,7 +49,7 @@ export default function Booking() {
 
   const svc = service ? serviceById(service) : null;
   // Designs do salão para a categoria do serviço escolhido.
-  const catDesigns = svc ? designs.filter((d) => d.category === svc.cat) : [];
+  const catDesigns = svc ? designs.filter((d) => svc.cat === 'combos' || d.category === svc.cat) : [];
   const mode = catDesigns.length ? refMode : 'own';
   const pros = STAFF.filter((p) => !svc || svc.by.includes(p.id));
   // Com uma só profissional, o passo "Profissional" desaparece.
@@ -109,12 +109,16 @@ export default function Booking() {
       <div>
         <section className="step">
           <h2><span>1</span> {t.stepService}</h2>
-          {(Object.keys(CATEGORIES) as CategoryId[]).map((c) => (
+          {(Object.keys(CATEGORIES) as CategoryId[]).filter((c) => activeServices().some((s) => s.cat === c)).map((c) => (
             <div key={c}>
               <div className="cat">{CATEGORIES[c][lang]}</div>
               <div className="svcs">
-                {SERVICES.filter((s) => s.cat === c).map((s) => (
-                  <button key={s.id} className="svc" aria-pressed={s.id === service} onClick={() => pickService(s.id)}>{s.name[lang]}</button>
+                {activeServices().filter((s) => s.cat === c).map((s) => (
+                  <button key={s.id} className="svc" aria-pressed={s.id === service} onClick={() => pickService(s.id)}>
+                    <span>{s.name[lang]}</span>
+                    {s.info && <small className="svc-info">{s.info[lang]}</small>}
+                    {s.price != null && <b className="price">{money(s.price * 100, lang)}</b>}
+                  </button>
                 ))}
               </div>
             </div>
@@ -172,6 +176,8 @@ export default function Booking() {
               {t.bookedText(done.name, longDate(t, lang, done.date), hm(done.start), serviceById(done.service)!.name[lang], staffById(done.staff)!.name)}
             </p>
             {done.deposit_cents > 0 ? <PayBox done={done} /> : <p className="note">{t.bookedNote}</p>}
+            <p className="hint">{t.myLinkHint}</p>
+            <a className="btn ghost wide" href={manageUrl(done.id, done.token)}>{t.myLink}</a>
             <button className="btn wide" onClick={() => setDone(null)}>{t.again}</button>
           </div>
         ) : (

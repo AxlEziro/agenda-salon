@@ -16,6 +16,8 @@ export interface MsgAppt {
   lang?: string;
   deposit_cents?: number;
   deposit?: string;
+  /** Link para a cliente ver, mudar ou cancelar a marcação. */
+  link?: string;
 }
 
 export function messageText(kind: MessageKind, a: MsgAppt): string {
@@ -45,7 +47,10 @@ export function messageText(kind: MessageKind, a: MsgAppt): string {
       payment: `¡Hola ${n}! Para asegurar tu cita de ${s} el ${d} a las ${t}, falta la seña de ${v} (20%). Pix: ${PIX_KEY} (${PIX_NAME}). Envía el comprobante por aquí en un máximo de ${PAY_HOURS} h. La seña se devuelve si cancelas con al menos ${REFUND_HOURS} h de antelación.`,
     },
   };
-  return T[lang][kind];
+  const manage = a.link && kind !== 'cancelled'
+    ? (lang === 'pt' ? `\n\nPara ver, mudar ou cancelar seu horário: ${a.link}` : `\n\nPara ver, cambiar o anular tu cita: ${a.link}`)
+    : '';
+  return T[lang][kind] + manage;
 }
 
 /** Link que abre o WhatsApp com a mensagem já escrita para a cliente. null se o telefone não servir. */

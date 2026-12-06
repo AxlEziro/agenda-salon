@@ -1,3 +1,4 @@
+import type { HoursMap, Service } from '../shared/catalog';
 export interface Appointment {
   id: string;
   date: string;
@@ -13,6 +14,8 @@ export interface Appointment {
   has_photo?: number;
   design_id?: string | null;
   deposit_cents?: number;
+  manage_token?: string | null;
+  client_action?: 'cancel' | 'move' | null;
   deposit?: 'none' | 'pending' | 'paid' | 'refund' | 'refunded' | 'kept';
   created_at: string;
 }
@@ -20,6 +23,19 @@ export interface FreeSlot {
   start: number;
   staff: string[];
 }
+
+export interface Block { date: string; start: number }
+export interface Notices {
+  refunds: (Pick<Appointment, 'id' | 'date' | 'start' | 'service' | 'name' | 'phone' | 'lang' | 'deposit_cents' | 'deposit'>)[];
+  actions: (Pick<Appointment, 'id' | 'date' | 'start' | 'service' | 'name' | 'phone' | 'lang' | 'status' | 'client_action'> & { client_action_at: string })[];
+}
+export interface MyAppt {
+  id: string; date: string; start: number; service: string; staff: string; name: string; status: Appointment['status']; lang: string;
+  deposit: NonNullable<Appointment['deposit']>; deposit_cents: number; canCancel: boolean; canMove: boolean;
+}
+
+/** Link que a cliente usa para ver, mudar ou cancelar a marcação. */
+export const manageUrl = (id: string, token?: string | null) => (token ? `${location.origin}/#/c/${id}.${token}` : undefined);
 
 export interface Design { id: string; category: string; title: string }
 
@@ -56,13 +72,23 @@ const q = (o: Record<string, string>) => '?' + new URLSearchParams(o).toString()
 
 export const api = {
   today: () => call<{ today: string }>('GET', '/catalog').then((r) => r.today),
+  catalog: () => call<{ services: Service[]; hours: HoursMap }>('GET', '/catalog'),
+  saveSettings: (s: { services: Service[]; hours: Record<string, [number, number] | null> }) =>
+    call<{ services: Service[]; hours: HoursMap }>('PUT', '/staff/settings', s),
+  my: (id: string, t: string) => call<MyAppt>('GET', '/my/' + id + q({ t })),
+  myCancel: (id: string, t: string) => call<MyAppt>('POST', '/my/' + id + '/cancel', { t }),
+  myMove: (id: string, t: string, date: string, start: number) => call<MyAppt>('POST', '/my/' + id + '/move', { t, date, start }),
+  notices: () => call<Notices>('GET', '/staff/notices'),
+  block: (date: string, start: number) => call('POST', '/staff/blocks', { date, start }),
+  unblock: (date: string, start: number) => call('DELETE', '/staff/blocks' + q({ date, start: String(start) })),
   slots: (date: string, service: string, staff: string) => call<{ slots: FreeSlot[] }>('GET', '/slots' + q({ date, service, staff })).then((r) => r.slots),
   book: (b: { service: string; staff: string; date: string; start: number; name: string; phone: string; note: string; lang: string; photo?: string; design?: string }) =>
-    call<{ id: string; date: string; start: number; staff: string; service: string; deposit_cents: number }>('POST', '/bookings', b),
+    call<{ id: string; date: string; start: number; staff: string; service: string; deposit_cents: number; token: string }>('POST', '/bookings', b),
   login: (staff: string, pin: string) => call<{ token: string; staff: string }>('POST', '/login', { staff, pin }),
   me: () => call<{ staff: string }>('GET', '/staff/me').then((r) => r.staff),
   logout: () => call('POST', '/staff/logout'),
   agenda: (date: string) => call<{ appointments: Appointment[] }>('GET', '/staff/agenda' + q({ date })).then((r) => r.appointments),
+  agendaRange: (date: string, days: number) => call<{ appointments: Appointment[]; blocks: Block[] }>('GET', '/staff/agenda' + q({ date, days: String(days) })),
   recent: () => call<{ appointments: Appointment[] }>('GET', '/staff/recent').then((r) => r.appointments),
   create: (a: { service: string; staff: string; date: string; start: number; name: string; phone: string; note: string }) =>
     call<{ id: string }>('POST', '/staff/appointments', a),

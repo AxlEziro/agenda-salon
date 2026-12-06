@@ -1,4 +1,5 @@
-import { CATEGORIES, HOURS, SERVICES, STAFF, staffById } from '../shared/catalog';
+import { CATEGORIES, HOURS, STAFF, activeServices } from '../shared/catalog';
+import { money } from '../shared/deposit';
 import { hm } from '../shared/time';
 import { cap, useT } from './i18n';
 
@@ -10,12 +11,12 @@ export default function ServicesPage() {
         <h3>{t.services}</h3>
         <div className="scroll" style={{ border: 0 }}>
           <table>
-            <thead><tr><th>{t.stepService}</th><th>{t.who}</th></tr></thead>
+            <thead><tr><th>{t.stepService}</th><th className="n">{t.svcPrice}</th></tr></thead>
             <tbody>
-              {SERVICES.map((s) => (
+              {activeServices().map((s) => (
                 <tr key={s.id}>
-                  <td>{s.name[lang]}<br /><small className="note">{CATEGORIES[s.cat][lang]}</small></td>
-                  <td>{s.by.map((x) => staffById(x)!.name).join(', ')}</td>
+                  <td>{s.name[lang]}<br /><small className="note">{CATEGORIES[s.cat][lang]}{s.info ? ' · ' + s.info[lang] : ''}</small></td>
+                  <td className="n">{s.price != null ? money(s.price * 100, lang) : '—'}</td>
                 </tr>
               ))}
             </tbody>

@@ -54,7 +54,7 @@ describe('mensagens', () => {
     expect(newBookingForStaff(A, '5518920019745')!.params).toEqual(['Maria Souza', 'Extensão de cílios', 'terça-feira, 8 de dezembro', '10:00', '(18) 99123-4567']);
     expect(newBookingForStaff(A, undefined)).toBeNull();
     const s = summaryForStaff('2026-12-08', [A, { ...A, id: 'a2', start: 420, name: 'Ana Lima', service: 'mani' }], '5518920019745')!;
-    expect(s.params).toEqual(['terça-feira, 8 de dezembro', '2', '10:00 Maria (Extensão de cílios); 07:00 Ana (Manicure)']);
+    expect(s.params).toEqual(['terça-feira, 8 de dezembro', '2', '10:00 Maria (Extensão de cílios); 07:00 Ana (Manicure tradicional)']);
     expect(summaryForStaff('2026-12-08', [], '5518920019745')).toBeNull();
   });
 

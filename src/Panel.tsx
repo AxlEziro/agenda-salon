@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { CATEGORIES, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { CATEGORIES, HOURS, SERVICES, STAFF, serviceById, setCatalog, staffById, type CategoryId, type Service } from '../shared/catalog';
 import { whatsappLink, type MessageKind } from '../shared/messages';
-import { addDays, hm, openHours, salonNow, slotStarts } from '../shared/time';
-import { api, ApiError, designUrl, session, type Appointment, type Design } from './api';
+import { addDays, hm, openHours, salonNow, slotStarts, weekday } from '../shared/time';
+import { api, ApiError, designUrl, manageUrl, session, type Appointment, type Block, type Design, type Notices } from './api';
+import { catalogChanged } from './App';
 import { shrinkPhoto } from './photo';
 import { money, payOverdue } from '../shared/deposit';
 import { cap, longDate, useT, type Dict } from './i18n';
@@ -64,7 +65,12 @@ const errText = (t: Dict, x: unknown) => {
   return ({ taken: t.errSlotTaken, not_offered: t.errNotOffered, closed: t.errClosed } as Record<string, string>)[code] ?? t.errServer;
 };
 
-type Dialog = { kind: 'new'; staff: string; start: number } | { kind: 'appt'; a: Appointment } | { kind: 'designs' } | null;
+type Dialog = { kind: 'new'; staff: string; start: number; date?: string } | { kind: 'appt'; a: Appointment } | { kind: 'designs' } | { kind: 'settings' } | null;
+
+const isBlocked = (blocks: Block[], date: string, start: number) => blocks.some((b) => b.date === date && (b.start === -1 || b.start === start));
+/** Segunda-feira da semana de uma data. */
+const mondayOf = (date: string) => addDays(date, -((weekday(date) + 6) % 7));
+const withLink = <T extends Appointment>(a: T) => ({ ...a, link: manageUrl(a.id, a.manage_token) });
 
 function Day({ me, onOut }: { me: string; onOut: () => void }) {
   const { t, lang } = useT();
@@ -72,6 +78,10 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
   const today = salonNow().date;
   const [date, setDate] = useState(today);
   const [appts, setAppts] = useState<Appointment[]>([]);
+  const [blocks, setBlocks] = useState<Block[]>([]);
+  const [view, setView] = useState<'day' | 'week'>('day');
+  const [notices, setNotices] = useState<Notices | null>(null);
+  const weekStart = mondayOf(date);
   const [recent, setRecent] = useState<Appointment[]>([]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [toast, setToast] = useState<{ msg: string; undo?: () => void; link?: string | null } | null>(null);
@@ -79,10 +89,14 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
   const tomorrow = addDays(today, 1);
 
   const load = useCallback(() => {
-    api.agenda(date).then(setAppts, () => setAppts([]));
+    (view === 'day' ? api.agendaRange(date, 1) : api.agendaRange(weekStart, 7)).then(
+      (r) => { setAppts(r.appointments); setBlocks(r.blocks); },
+      () => { setAppts([]); setBlocks([]); },
+    );
+    if (admin) api.notices().then(setNotices, () => setNotices(null));
     api.recent().then(setRecent, () => setRecent([]));
     if (admin) api.agenda(tomorrow).then(setTomorrowAppts, () => setTomorrowAppts([]));
-  }, [date, admin, tomorrow]);
+  }, [date, admin, tomorrow, view, weekStart]);
   useEffect(load, [load]);
 
   useEffect(() => {
@@ -94,6 +108,7 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
   const visible = admin ? STAFF : STAFF.filter((s) => s.id === me);
   const starts = slotStarts(date);
   const capacity = starts.length * visible.length;
+  const dayBlocked = blocks.some((b) => b.date === date && b.start === -1);
 
   async function setStatus(a: Appointment, status: Appointment['status']) {
     const prev = a.status;
@@ -113,27 +128,37 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
     <>
       <div className="bar">
         <div className="nav2">
-          <button className="sq" aria-label={t.prevDay} onClick={() => setDate(addDays(date, -1))}>‹</button>
-          <button className="sq" aria-label={t.nextDay} onClick={() => setDate(addDays(date, 1))}>›</button>
-          <h2>{cap(longDate(t, lang, date))}</h2>
+          <button className="sq" aria-label={t.prevDay} onClick={() => setDate(addDays(date, view === 'day' ? -1 : -7))}>‹</button>
+          <button className="sq" aria-label={t.nextDay} onClick={() => setDate(addDays(date, view === 'day' ? 1 : 7))}>›</button>
+          <h2>{view === 'day' ? cap(longDate(t, lang, date)) : t.weekOf(longDate(t, lang, weekStart))}</h2>
           {date !== today && <button className="btn ghost" onClick={() => setDate(today)}>{t.today}</button>}
+          <div className="seg small" role="tablist">
+            <button role="tab" aria-selected={view === 'day'} onClick={() => setView('day')}>{t.viewDay}</button>
+            <button role="tab" aria-selected={view === 'week'} onClick={() => setView('week')}>{t.viewWeek}</button>
+          </div>
         </div>
-        <div className="stats">
+        {view === 'day' && <div className="stats">
           <div><b>{appts.length}</b>{t.appts}</div>
           <div><b>{capacity ? Math.round((appts.length / capacity) * 100) : 0} %</b>{t.occupied}</div>
-        </div>
+        </div>}
         <div className="nav2">
           <span className="note" style={{ margin: 0 }}>{t.hello}, {staffById(me)!.name}</span>
           <button className="btn ghost" onClick={onOut}>{t.logout}</button>
-          {admin && starts.length > 0 && <button className="btn" onClick={() => setDialog({ kind: 'new', staff: me, start: starts[0] })}>{t.newAppt}</button>}
+          {admin && view === 'day' && starts.length > 0 && !dayBlocked && <button className="btn" onClick={() => setDialog({ kind: 'new', staff: me, start: starts[0] })}>{t.newAppt}</button>}
+          {admin && view === 'day' && starts.length > 0 && (
+            <button className="btn ghost" onClick={() => (dayBlocked ? api.unblock(date, -1) : api.block(date, -1)).then(load)}>{dayBlocked ? t.unblockDay : t.blockDay}</button>
+          )}
         </div>
       </div>
 
       <div className="panel">
         <div>
-          {!openHours(date) ? (
+          {view === 'week' ? (
+            <Week start={weekStart} appts={appts} blocks={blocks} admin={admin} me={me} onOpen={setDialog} onDay={(d) => { setDate(d); setView('day'); }} onUnblock={(d, s) => api.unblock(d, s).then(load)} />
+          ) : !openHours(date) ? (
             <div className="empty">{t.closedDay}</div>
-          ) : (
+          ) : (<>
+            {dayBlocked && <div className="banner">{t.dayBlocked}</div>}
             <div className="scroll">
               <div className="grid" style={{ gridTemplateColumns: `56px repeat(${visible.length}, minmax(140px, 1fr))` }}>
                 <div className="gh" />
@@ -144,11 +169,11 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
                   </div>
                 ))}
                 {starts.map((start) => (
-                  <Row key={start} start={start} staff={visible.map((s) => s.id)} appts={appts} admin={admin} onOpen={setDialog} />
+                  <Row key={start} date={date} start={start} staff={visible.map((s) => s.id)} appts={appts} blocks={blocks} admin={admin} onOpen={setDialog} onUnblock={(s) => api.unblock(date, s).then(load)} />
                 ))}
               </div>
             </div>
-          )}
+          </>)}
         </div>
         <div>
           <div className="card">
@@ -169,7 +194,15 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
               <p className="note">{t.noRecent}</p>
             )}
           </div>
+          {admin && notices && <NoticesCard n={notices} onChanged={load} />}
           {admin && <Reminders appts={tomorrowAppts} />}
+          {admin && (
+            <div className="card">
+              <h3>{t.settingsTitle}</h3>
+              <p className="note">{t.settingsHint}</p>
+              <button className="btn ghost" onClick={() => setDialog({ kind: 'settings' })}>{t.settingsTitle}</button>
+            </div>
+          )}
           {admin && (
             <div className="card">
               <h3>{t.designsTitle}</h3>
@@ -185,11 +218,12 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
       </div>
 
       {dialog?.kind === 'new' && (
-        <NewDialog date={date} staff={dialog.staff} start={dialog.start} onClose={() => setDialog(null)} onSaved={(d) => { setDialog(null); setDate(d); load(); }} />
+        <NewDialog date={dialog.date ?? date} staff={dialog.staff} start={dialog.start} onClose={() => setDialog(null)} onSaved={(d) => { setDialog(null); setDate(d); load(); }} />
       )}
       {dialog?.kind === 'designs' && <DesignsDialog onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'settings' && <SettingsDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === 'appt' && (
-        <ApptDialog a={dialog.a} admin={admin} onChanged={load} onClose={() => setDialog(null)} onStatus={setStatus} onMoved={(m) => { setDialog(null); load(); setToast({ msg: `${m.name}: ${hm(m.start)}`, link: whatsappLink('moved', m) }); }} />
+        <ApptDialog a={dialog.a} admin={admin} onChanged={load} onClose={() => setDialog(null)} onStatus={setStatus} onMoved={(m) => { setDialog(null); load(); setToast({ msg: `${m.name}: ${hm(m.start)}`, link: whatsappLink('moved', withLink(m)) }); }} />
       )}
       {toast && (
         <div className="toast" role="status">
@@ -202,23 +236,23 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
   );
 }
 
-function Row({ start, staff, appts, admin, onOpen }: { start: number; staff: string[]; appts: Appointment[]; admin: boolean; onOpen: (d: Dialog) => void }) {
-  const { t, lang } = useT();
+function Row({ date, start, staff, appts, blocks, admin, onOpen, onUnblock }: {
+  date: string; start: number; staff: string[]; appts: Appointment[]; blocks: Block[]; admin: boolean; onOpen: (d: Dialog) => void; onUnblock: (start: number) => void;
+}) {
+  const { t } = useT();
   return (
     <>
       <div className="tc">{hm(start)}</div>
       {staff.map((s) => {
-        const a = appts.find((x) => x.staff === s && x.start === start);
+        const a = appts.find((x) => x.staff === s && x.start === start && x.date === date);
+        const blocked = isBlocked(blocks, date, start);
         const color = staffById(s)!.color;
         return (
           <div key={s} className="cell">
             {a ? (
-              <button className={'ap ' + (a.status === 'done' ? 'done' : a.status === 'miss' ? 'miss' : '')} style={{ background: color }} onClick={() => onOpen({ kind: 'appt', a })}>
-                {a.source === 'web' && <span className="tag">{t.web}</span>}
-                {a.deposit === 'pending' && <span className="tag warn">{t.depTag}</span>}
-                <b>{a.has_photo || a.design_id ? '📷 ' : ''}{a.name}</b>
-                {serviceById(a.service)?.name[lang]}
-              </button>
+              <ApptButton a={a} color={color} onOpen={onOpen} />
+            ) : blocked ? (
+              <button className="blk" disabled={!admin || blocks.some((b) => b.date === date && b.start === -1)} title={admin ? t.unblock : undefined} onClick={() => onUnblock(start)}>{t.blocked}</button>
             ) : admin ? (
               <button className="add" aria-label={`${t.newAppt} ${hm(start)} ${staffById(s)!.name}`} onClick={() => onOpen({ kind: 'new', staff: s, start })}>+</button>
             ) : null}
@@ -226,6 +260,196 @@ function Row({ start, staff, appts, admin, onOpen }: { start: number; staff: str
         );
       })}
     </>
+  );
+}
+
+function ApptButton({ a, color, onOpen }: { a: Appointment; color: string; onOpen: (d: Dialog) => void }) {
+  const { t, lang } = useT();
+  return (
+    <button className={'ap ' + (a.status === 'done' ? 'done' : a.status === 'miss' ? 'miss' : '')} style={{ background: color }} onClick={() => onOpen({ kind: 'appt', a })}>
+      {a.source === 'web' && <span className="tag">{t.web}</span>}
+      {a.deposit === 'pending' && <span className="tag warn">{t.depTag}</span>}
+      {a.client_action === 'move' && <span className="tag">↻</span>}
+      <b>{a.has_photo || a.design_id ? '📷 ' : ''}{a.name}</b>
+      {serviceById(a.service)?.name[lang]}
+    </button>
+  );
+}
+
+/** Vista semanal: uma coluna por dia aberto (segunda a domingo), uma linha por horário. */
+function Week({ start, appts, blocks, admin, me, onOpen, onDay, onUnblock }: {
+  start: string; appts: Appointment[]; blocks: Block[]; admin: boolean; me: string;
+  onOpen: (d: Dialog) => void; onDay: (date: string) => void; onUnblock: (date: string, start: number) => void;
+}) {
+  const { t } = useT();
+  const today = salonNow().date;
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((d) => openHours(d) || appts.some((a) => a.date === d));
+  const rows = [...new Set(days.flatMap((d) => slotStarts(d)))].sort((a, b) => a - b);
+  if (!days.length) return <div className="empty">{t.closedDay}</div>;
+  return (
+    <div className="scroll">
+      <div className="grid week" style={{ gridTemplateColumns: `56px repeat(${days.length}, minmax(120px, 1fr))` }}>
+        <div className="gh" />
+        {days.map((d) => {
+          const dd = new Date(d + 'T12:00:00Z');
+          const whole = blocks.some((b) => b.date === d && b.start === -1);
+          return (
+            <button key={d} className={'gh dayh' + (d === today ? ' now' : '')} onClick={() => onDay(d)}>
+              <span>{t.dow[dd.getUTCDay()]} {dd.getUTCDate()}<small>{whole ? t.blocked : `${appts.filter((a) => a.date === d).length} ${t.appts}`}</small></span>
+            </button>
+          );
+        })}
+        {rows.map((s) => (
+          <Fragment key={s}>
+            <div className="tc">{hm(s)}</div>
+            {days.map((d) => {
+              const here = appts.filter((a) => a.date === d && a.start === s);
+              const valid = slotStarts(d).includes(s);
+              return (
+                <div key={d} className="cell">
+                  {here.length ? here.map((a) => <ApptButton key={a.id} a={a} color={staffById(a.staff)?.color ?? '#888'} onOpen={onOpen} />)
+                    : !valid ? null
+                    : isBlocked(blocks, d, s) ? (
+                      <button className="blk" disabled={!admin || blocks.some((b) => b.date === d && b.start === -1)} onClick={() => onUnblock(d, s)}>{t.blocked}</button>
+                    ) : admin && d >= today ? (
+                      <button className="add" aria-label={`${t.newAppt} ${d} ${hm(s)}`} onClick={() => onOpen({ kind: 'new', staff: me, start: s, date: d })}>+</button>
+                    ) : null}
+                </div>
+              );
+            })}
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Sinais a devolver e mudanças feitas pelas clientes pelo link. */
+function NoticesCard({ n, onChanged }: { n: Notices; onChanged: () => void }) {
+  const { t, lang } = useT();
+  const short = (d: string, s: number) => {
+    const dd = new Date(d + 'T12:00:00Z');
+    return `${dd.getUTCDate()} ${t.months[dd.getUTCMonth()].slice(0, 3)} · ${hm(s)}`;
+  };
+  if (!n.refunds.length && !n.actions.length) return null;
+  return (
+    <div className="card">
+      <h3>{t.noticesTitle}</h3>
+      {n.refunds.length > 0 && <>
+        <div className="cat">{t.refundsTitle}</div>
+        <ul className="list">
+          {n.refunds.map((a) => (
+            <li key={a.id}>
+              <span><b>{a.name}</b> · {money(a.deposit_cents ?? 0, lang)}<br /><small>{a.phone} · {short(a.date, a.start)}</small></span>
+              <button className="btn ghost small" onClick={() => api.update(a.id, { deposit: 'refunded' }).then(onChanged)}>{t.depRefunded}</button>
+            </li>
+          ))}
+        </ul>
+      </>}
+      {n.actions.length > 0 && <>
+        <div className="cat">{t.actionsTitle}</div>
+        <ul className="list">
+          {n.actions.map((a) => (
+            <li key={a.id}>
+              <span><b>{a.name}</b> {a.client_action === 'cancel' ? t.actCancel : t.actMove} {short(a.date, a.start)}<br /><small>{serviceById(a.service)?.name[lang]}</small></span>
+            </li>
+          ))}
+        </ul>
+      </>}
+    </div>
+  );
+}
+
+const HOUR_OPTIONS = Array.from({ length: (22 - 5) * 2 + 1 }, (_, i) => 300 + i * 30);
+
+/** Serviços, preços e horário do salão, editáveis pela administradora. */
+function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const { t, lang } = useT();
+  const [tab, setTab] = useState<'services' | 'hours'>('services');
+  const [services, setServices] = useState<Service[]>(() => SERVICES.map((s) => ({ ...s, active: s.active !== false })));
+  const [hours, setHours] = useState<Record<number, [number, number] | null>>(() =>
+    Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((w) => [w, HOURS[w] ?? null])),
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const cats = Object.keys(CATEGORIES) as CategoryId[];
+
+  const upd = (i: number, p: Partial<Service>) => setServices((xs) => xs.map((s, j) => (j === i ? { ...s, ...p } : s)));
+  const add = () => setServices((xs) => [...xs, { id: 's' + Date.now().toString(36), cat: 'nails', name: { pt: '', es: '' }, by: ['yi'], active: true }]);
+
+  async function save() {
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await api.saveSettings({
+        services: services.map((s) => ({ ...s, price: s.price ?? undefined })),
+        hours: Object.fromEntries(Object.entries(hours).map(([k, v]) => [k, v])),
+      });
+      setCatalog(r);
+      onClose();
+      catalogChanged();
+    } catch {
+      setErr(t.errSettings);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <h3>{t.settingsTitle}</h3>
+      <div className="seg" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'services'} onClick={() => setTab('services')}>{t.tabServices}</button>
+        <button type="button" role="tab" aria-selected={tab === 'hours'} onClick={() => setTab('hours')}>{t.tabHours}</button>
+      </div>
+      {tab === 'services' ? (
+        <div className="svc-edit">
+          {cats.map((c) => (
+            <Fragment key={c}>
+              <div className="cat">{CATEGORIES[c][lang]}</div>
+              {services.map((s, i) => s.cat !== c ? null : (
+                <div key={s.id} className={'svc-row' + (s.active === false ? ' off' : '')}>
+                  <input aria-label={t.svcNamePt} placeholder={t.svcNamePt} value={s.name.pt} onChange={(e) => upd(i, { name: { ...s.name, pt: e.target.value } })} />
+                  <input aria-label={t.svcNameEs} placeholder={t.svcNameEs} value={s.name.es} onChange={(e) => upd(i, { name: { ...s.name, es: e.target.value } })} />
+                  <select aria-label={t.svcCat} value={s.cat} onChange={(e) => upd(i, { cat: e.target.value as CategoryId })}>
+                    {cats.map((x) => <option key={x} value={x}>{CATEGORIES[x][lang]}</option>)}
+                  </select>
+                  <input aria-label={t.svcPrice} className="price-in" type="number" min={0} step={1} placeholder="R$" value={s.price ?? ''}
+                    onChange={(e) => upd(i, { price: e.target.value === '' ? undefined : +e.target.value })} />
+                  <label className="chk"><input type="checkbox" checked={s.active !== false} onChange={(e) => upd(i, { active: e.target.checked })} /> {t.svcActive}</label>
+                </div>
+              ))}
+            </Fragment>
+          ))}
+          <button type="button" className="btn ghost" onClick={add}>+ {t.svcAdd}</button>
+        </div>
+      ) : (
+        <table className="hours-edit">
+          <tbody>
+            {[1, 2, 3, 4, 5, 6, 0].map((w) => {
+              const h = hours[w];
+              return (
+                <tr key={w}>
+                  <td><label className="chk"><input type="checkbox" checked={!!h} onChange={(e) => setHours((x) => ({ ...x, [w]: e.target.checked ? [420, 960] : null }))} /> {cap(t.dowLong[w])}</label></td>
+                  <td>{h ? (
+                    <span className="hrange">
+                      <select value={h[0]} onChange={(e) => setHours((x) => ({ ...x, [w]: [+e.target.value, h[1]] }))}>{HOUR_OPTIONS.map((m) => <option key={m} value={m}>{hm(m)}</option>)}</select>
+                      –
+                      <select value={h[1]} onChange={(e) => setHours((x) => ({ ...x, [w]: [h[0], +e.target.value] }))}>{HOUR_OPTIONS.map((m) => <option key={m} value={m}>{hm(m)}</option>)}</select>
+                    </span>
+                  ) : <span className="note">{t.closedLabel}</span>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <p className="err" role="alert">{err}</p>
+      <div className="row">
+        <button className="btn" disabled={busy} onClick={save}>{busy ? t.saving : t.save}</button>
+        <button className="btn ghost" onClick={onClose}>{t.close}</button>
+      </div>
+    </Modal>
   );
 }
 
@@ -313,7 +537,7 @@ function NewDialog({ date: d0, staff: s0, start: t0, onClose, onSaved }: { date:
   const { t, lang } = useT();
   const [date, setDate] = useState(d0);
   const [staff, setStaff] = useState(s0);
-  const offered = SERVICES.filter((s) => s.by.includes(staff));
+  const offered = SERVICES.filter((s) => s.by.includes(staff) && s.active !== false);
   const [service, setService] = useState(offered[0]?.id ?? '');
   const [start, setStart] = useState(t0);
   const [name, setName] = useState('');
@@ -371,6 +595,7 @@ function NewDialog({ date: d0, staff: s0, start: t0, onClose, onSaved }: { date:
           <button type="button" className="btn ghost" onClick={onClose}>{t.cancel}</button>
           <button className="btn">{t.save}</button>
         </div>
+        <button type="button" className="btn ghost wide" style={{ marginTop: 8 }} onClick={() => api.block(date, start).then(() => onSaved(date), () => setErr(t.errServer))}>🚫 {t.blockSlot}</button>
       </form>
     </Modal>
   );
@@ -425,6 +650,7 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved, onChanged }: {
         <dt>{t.whatsapp}</dt><dd>{a.phone || '—'}</dd>
         <dt>{t.source}</dt><dd>{a.source === 'web' ? t.sourceWeb : t.sourceSalon}</dd>
         <dt>{t.status}</dt><dd>{t.statuses[a.status]}</dd>
+        {a.client_action === 'move' && <><dt>↻</dt><dd>{t.fromClient}</dd></>}
         {a.note && <><dt>{t.note}</dt><dd>{a.note}</dd></>}
         {!!a.deposit_cents && a.deposit && a.deposit !== 'none' && (
           <><dt>{t.deposit}</dt><dd>
@@ -446,7 +672,7 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved, onChanged }: {
           <img src={photoUrl} alt={t.photo} />
         </a>
       )}
-      {admin && <WaButtons a={{ ...a, deposit: dep }} />}
+      {admin && <WaButtons a={withLink({ ...a, deposit: dep })} />}
       {admin && !moving && (
         <>
           <div className="row">
@@ -528,7 +754,7 @@ function Reminders({ appts }: { appts: Appointment[] }) {
           <p className="note">{t.remindersHint}</p>
           <ul className="list">
             {list.map((a) => {
-              const href = whatsappLink('reminder', a);
+              const href = whatsappLink('reminder', withLink(a));
               return (
                 <li key={a.id}>
                   <time>{hm(a.start)}</time>

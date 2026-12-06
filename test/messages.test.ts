@@ -6,7 +6,7 @@ const A = { date: '2026-12-08', start: 600, service: 'mani', name: 'Maria Souza'
 describe('mensagens manuais pelo WhatsApp', () => {
   it('lembrete em português', () => {
     expect(messageText('reminder', A)).toBe(
-      'Olá Maria! Lembrete: amanhã, terça-feira, 8 de dezembro, às 10:00, você tem Manicure no Trendy Style. Se não puder vir, avise por aqui.',
+      'Olá Maria! Lembrete: amanhã, terça-feira, 8 de dezembro, às 10:00, você tem Manicure tradicional no Trendy Style. Se não puder vir, avise por aqui.',
     );
   });
 

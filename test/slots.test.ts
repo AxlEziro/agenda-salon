@@ -60,8 +60,9 @@ describe('horários livres', () => {
 });
 
 describe('catálogo e traduções', () => {
-  it('só unhas, sobrancelhas e cílios, todos feitos pela Yinalvis', () => {
-    expect(new Set(SERVICES.map((s) => s.cat))).toEqual(new Set(['nails', 'brows', 'lashes']));
+  it('unhas, sobrancelhas, cílios e combos, todos feitos pela Yinalvis e com preço', () => {
+    expect(new Set(SERVICES.map((s) => s.cat))).toEqual(new Set(['nails', 'brows', 'lashes', 'combos']));
+    for (const s of SERVICES) expect(s.price).toBeGreaterThan(0);
     for (const s of SERVICES) expect(s.by).toEqual(['yi']);
   });
 
