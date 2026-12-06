@@ -16,6 +16,8 @@ export interface Service {
   cat: CategoryId;
   name: Text;
   by: string[];
+  /** Preço em reais. Sem preço = sem sinal para esse serviço. */
+  price?: number;
 }
 
 export const SALON_NAME = 'Trendy Style';
@@ -37,6 +39,20 @@ export const HOURS: Partial<Record<number, [number, number]>> = {
   6: [420, 960],
 };
 
+/* ---------- Sinal (20% por Pix) ---------- */
+/** Percentagem do preço que se paga para garantir o horário. */
+export const DEPOSIT_PERCENT = 20;
+/** Horas que a cliente tem para pagar o sinal (proposta do Claude, por confirmar). */
+export const PAY_HOURS = 2;
+/** O sinal é devolvido se a cliente cancelar com pelo menos estas horas de antecedência. */
+export const REFUND_HOURS = 24;
+/** Chave Pix do salão. É o telefone do salão (dado pelo Alex). Vazia = sinal desligado. */
+export const PIX_KEY = '+5518920019745';
+/** Nome que aparece no Pix, para a cliente conferir. */
+export const PIX_NAME = 'Trendy Style';
+/** WhatsApp do salão, para a cliente mandar o comprovante. */
+export const SALON_WHATSAPP = '5518920019745';
+
 export const STAFF: Staff[] = [
   { id: 'yi', name: 'Yinalvis', role: { pt: 'Unhas, sobrancelhas e cílios · dona', es: 'Uñas, cejas y pestañas · dueña' }, color: '#b02e56', admin: true },
 ];
@@ -47,7 +63,7 @@ export const CATEGORIES: Record<CategoryId, Text> = {
   lashes: { pt: 'Cílios', es: 'Pestañas' },
 };
 
-// Serviços confirmados pelo Alex (2026-12-06).
+// Serviços confirmados pelo Alex (2026-12-06). Preços: pendentes (o Alex vai passar).
 export const SERVICES: Service[] = [
   { id: 'mani', cat: 'nails', name: { pt: 'Manicure', es: 'Manicura' }, by: ['yi'] },
   { id: 'pedi', cat: 'nails', name: { pt: 'Pedicure', es: 'Pedicura' }, by: ['yi'] },

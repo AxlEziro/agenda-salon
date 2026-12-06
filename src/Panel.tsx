@@ -4,6 +4,7 @@ import { whatsappLink, type MessageKind } from '../shared/messages';
 import { addDays, hm, openHours, salonNow, slotStarts } from '../shared/time';
 import { api, ApiError, designUrl, session, type Appointment, type Design } from './api';
 import { shrinkPhoto } from './photo';
+import { money, payOverdue } from '../shared/deposit';
 import { cap, longDate, useT, type Dict } from './i18n';
 
 export default function Panel() {
@@ -96,12 +97,14 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
 
   async function setStatus(a: Appointment, status: Appointment['status']) {
     const prev = a.status;
-    await api.update(a.id, { status });
+    const r = await api.update(a.id, { status });
     setDialog(null);
     load();
+    const v = money(a.deposit_cents ?? 0, lang);
+    const dep = r.deposit === 'refund' ? ' · ' + t.toastRefund(v) : r.deposit === 'kept' ? ' · ' + t.toastKept(v) : '';
     setToast({
-      msg: `${a.name}: ${t.statuses[status]}`,
-      link: status === 'cancel' ? whatsappLink('cancelled', a) : null,
+      msg: `${a.name}: ${t.statuses[status]}${status === 'cancel' ? dep : ''}`,
+      link: status === 'cancel' ? whatsappLink('cancelled', { ...a, deposit: r.deposit }) : null,
       undo: () => api.update(a.id, { status: prev }).then(load, () => setToast({ msg: t.errSlotTaken })),
     });
   }
@@ -186,7 +189,7 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
       )}
       {dialog?.kind === 'designs' && <DesignsDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === 'appt' && (
-        <ApptDialog a={dialog.a} admin={admin} onClose={() => setDialog(null)} onStatus={setStatus} onMoved={(m) => { setDialog(null); load(); setToast({ msg: `${m.name}: ${hm(m.start)}`, link: whatsappLink('moved', m) }); }} />
+        <ApptDialog a={dialog.a} admin={admin} onChanged={load} onClose={() => setDialog(null)} onStatus={setStatus} onMoved={(m) => { setDialog(null); load(); setToast({ msg: `${m.name}: ${hm(m.start)}`, link: whatsappLink('moved', m) }); }} />
       )}
       {toast && (
         <div className="toast" role="status">
@@ -212,6 +215,7 @@ function Row({ start, staff, appts, admin, onOpen }: { start: number; staff: str
             {a ? (
               <button className={'ap ' + (a.status === 'done' ? 'done' : a.status === 'miss' ? 'miss' : '')} style={{ background: color }} onClick={() => onOpen({ kind: 'appt', a })}>
                 {a.source === 'web' && <span className="tag">{t.web}</span>}
+                {a.deposit === 'pending' && <span className="tag warn">{t.depTag}</span>}
                 <b>{a.has_photo || a.design_id ? '📷 ' : ''}{a.name}</b>
                 {serviceById(a.service)?.name[lang]}
               </button>
@@ -372,8 +376,8 @@ function NewDialog({ date: d0, staff: s0, start: t0, onClose, onSaved }: { date:
   );
 }
 
-function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
-  a: Appointment; admin: boolean; onClose: () => void; onStatus: (a: Appointment, s: Appointment['status']) => void; onMoved: (a: Appointment) => void;
+function ApptDialog({ a, admin, onClose, onStatus, onMoved, onChanged }: {
+  a: Appointment; admin: boolean; onClose: () => void; onStatus: (a: Appointment, s: Appointment['status']) => void; onMoved: (a: Appointment) => void; onChanged: () => void;
 }) {
   const { t, lang } = useT();
   const [moving, setMoving] = useState(false);
@@ -383,6 +387,16 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
   const [err, setErr] = useState('');
   const svc = serviceById(a.service)!;
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [dep, setDepState] = useState(a.deposit ?? 'none');
+  async function setDep(d: 'paid' | 'refunded') {
+    try {
+      await api.update(a.id, { deposit: d });
+      setDepState(d);
+      onChanged();
+    } catch (x) {
+      setErr(errText(t, x));
+    }
+  }
 
   useEffect(() => {
     if (!a.has_photo) return;
@@ -412,7 +426,15 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
         <dt>{t.source}</dt><dd>{a.source === 'web' ? t.sourceWeb : t.sourceSalon}</dd>
         <dt>{t.status}</dt><dd>{t.statuses[a.status]}</dd>
         {a.note && <><dt>{t.note}</dt><dd>{a.note}</dd></>}
+        {!!a.deposit_cents && a.deposit && a.deposit !== 'none' && (
+          <><dt>{t.deposit}</dt><dd>
+            {money(a.deposit_cents, lang)} · {t.depStates[dep]}
+            {dep === 'pending' && payOverdue(a.created_at) && <b className="warn-text"> · {t.depOverdue}</b>}
+          </dd></>
+        )}
       </dl>
+      {admin && dep === 'pending' && <button className="btn wide" onClick={() => setDep('paid')}>{t.depPaid}</button>}
+      {admin && dep === 'refund' && <button className="btn wide" onClick={() => setDep('refunded')}>{t.depRefunded}</button>}
       {a.design_id && (
         <figure className="photo-prev">
           <figcaption className="hint">{t.chosenDesign}</figcaption>
@@ -424,7 +446,7 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
           <img src={photoUrl} alt={t.photo} />
         </a>
       )}
-      {admin && <WaButtons a={a} />}
+      {admin && <WaButtons a={{ ...a, deposit: dep }} />}
       {admin && !moving && (
         <>
           <div className="row">
@@ -477,6 +499,7 @@ function WaButtons({ a }: { a: Appointment }) {
       <div className="row" style={{ marginTop: 0 }}>
         <a className="btn wa" href={link('confirmation')!} target="_blank" rel="noopener noreferrer">{t.waConfirm}</a>
         <a className="btn wa" href={link('reminder')!} target="_blank" rel="noopener noreferrer">{t.waReminder}</a>
+        {a.deposit === 'pending' && <a className="btn wa" href={link('payment')!} target="_blank" rel="noopener noreferrer">{t.waPayment}</a>}
       </div>
     </>
   );

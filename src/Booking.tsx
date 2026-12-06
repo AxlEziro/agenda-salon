@@ -1,16 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CATEGORIES, MAX_DAYS_AHEAD, MIN_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
+import { CATEGORIES, PAY_HOURS, PIX_KEY, PIX_NAME, REFUND_HOURS, SALON_WHATSAPP, MAX_DAYS_AHEAD, MIN_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
 import { addDays, hm, openHours, salonNow } from '../shared/time';
 import { api, ApiError, designUrl, type Design, type FreeSlot } from './api';
 import { cap, longDate, useT } from './i18n';
 import { shrinkPhoto } from './photo';
+import { depositCents, money } from '../shared/deposit';
 
 const firstOpen = (from: string) => {
   for (let i = MIN_DAYS_AHEAD; i <= MAX_DAYS_AHEAD; i++) if (openHours(addDays(from, i))) return addDays(from, i);
   return from;
 };
 
-interface Done { date: string; start: number; staff: string; service: string; name: string }
+interface Done { date: string; start: number; staff: string; service: string; name: string; deposit_cents: number }
 
 export default function Booking() {
   const { t, lang } = useT();
@@ -170,7 +171,7 @@ export default function Booking() {
             <p>
               {t.bookedText(done.name, longDate(t, lang, done.date), hm(done.start), serviceById(done.service)!.name[lang], staffById(done.staff)!.name)}
             </p>
-            <p className="note">{t.bookedNote}</p>
+            {done.deposit_cents > 0 ? <PayBox done={done} /> : <p className="note">{t.bookedNote}</p>}
             <button className="btn wide" onClick={() => setDone(null)}>{t.again}</button>
           </div>
         ) : (
@@ -181,7 +182,9 @@ export default function Booking() {
               <dt>{t.with}</dt><dd>{!multi ? STAFF[0].name : staff === 'any' ? t.any : staffById(staff)!.name}</dd>
               <dt>{t.day}</dt><dd>{cap(longDate(t, lang, date))}</dd>
               <dt>{t.time}</dt><dd>{start != null ? hm(start) : '—'}</dd>
+              {svc && depositCents(svc.id) > 0 && <><dt>{t.deposit}</dt><dd>{money(depositCents(svc.id), lang)}</dd></>}
             </dl>
+            {svc && depositCents(svc.id) > 0 && <p className="hint">{t.depositNote(money(depositCents(svc.id), lang), PAY_HOURS, REFUND_HOURS)}</p>}
             <form onSubmit={submit} noValidate>
               <label htmlFor="bn">{t.name}</label>
               <input id="bn" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -231,6 +234,27 @@ export default function Booking() {
           </>
         )}
       </aside>
+    </div>
+  );
+}
+
+/** Depois de reservar: instruções para pagar o sinal por Pix e mandar o comprovante. */
+function PayBox({ done }: { done: Done }) {
+  const { t, lang } = useT();
+  const [copied, setCopied] = useState(false);
+  const v = money(done.deposit_cents, lang);
+  const proof = t.proofMsg(done.name, serviceById(done.service)!.name[lang], longDate(t, lang, done.date), hm(done.start), v);
+  return (
+    <div className="pay">
+      <h3>{t.payTitle(v)}</h3>
+      <p className="note">{t.payText(PAY_HOURS)}</p>
+      <div className="pixkey">
+        <span><small>{t.pixKey} · {PIX_NAME}</small><b>{PIX_KEY}</b></span>
+        <button type="button" className="btn ghost small" onClick={() => navigator.clipboard?.writeText(PIX_KEY).then(() => setCopied(true), () => {})}>
+          {copied ? t.copied : t.copy}
+        </button>
+      </div>
+      <a className="btn wa wide" href={`https://wa.me/${SALON_WHATSAPP}?text=${encodeURIComponent(proof)}`} target="_blank" rel="noopener noreferrer">{t.sendProof}</a>
     </div>
   );
 }

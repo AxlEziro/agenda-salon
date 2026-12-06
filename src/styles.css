@@ -140,3 +140,11 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 label.btn.disabled { opacity: .6; pointer-events: none; }
 .dlg .row input { flex: 1; min-width: 140px; }
 figure.photo-prev { margin: 8px 0 0; }
+.tag.warn { background: #f5b301; color: #2a1d22; }
+.warn-text { color: light-dark(#a35a00, #f5b301); }
+.pay { margin: 12px 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+.pay h3 { margin: 0 0 4px; }
+.pixkey { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0; padding: 10px 12px; background: var(--pan); border: 1px dashed var(--acc); border-radius: 10px; }
+.pixkey span { display: flex; flex-direction: column; }
+.pixkey small { color: var(--mut); font-size: 12px; }
+.pixkey b { font-size: 17px; letter-spacing: .02em; }

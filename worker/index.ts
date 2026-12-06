@@ -2,6 +2,7 @@ import { Hono, type Context, type Next } from 'hono';
 import { z } from 'zod';
 import { CATEGORIES, MAX_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
 import { isDate, salonNow, slotStarts } from '../shared/time';
+import { depositAfterCancel, depositCents, type DepositState } from '../shared/deposit';
 import { newToken, verifyPin } from './pin';
 import { onBooked, onChanged, runDaily, type Appt, type NotifyEnv } from './notify';
 import { bookableDate, candidates, freeSlots, pickStaff, type Taken } from './slots';
@@ -81,10 +82,12 @@ app.post('/bookings', async (c) => {
   }
   const staff = b.staff === 'any' ? pickStaff(slot.staff, taken)! : b.staff;
   const id = crypto.randomUUID();
+  const deposit = depositCents(b.service);
   try {
     const insert = c.env.DB.prepare(
-      `INSERT INTO appointments (id, date, start, staff, service, name, phone, note, source, lang, design_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, ?)`,
-    ).bind(id, b.date, b.start, staff, b.service, b.name, b.phone, b.note, b.lang, b.design ?? null);
+      `INSERT INTO appointments (id, date, start, staff, service, name, phone, note, source, lang, design_id, deposit_cents, deposit)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, ?, ?, ?)`,
+    ).bind(id, b.date, b.start, staff, b.service, b.name, b.phone, b.note, b.lang, b.design ?? null, deposit, deposit ? 'pending' : 'none');
     if (photo) {
       // Na mesma transação: ou fica a marcação com a foto, ou nada.
       await c.env.DB.batch([
@@ -98,7 +101,7 @@ app.post('/bookings', async (c) => {
   }
   const appt: Appt = { id, date: b.date, start: b.start, staff, service: b.service, name: b.name, phone: b.phone, status: 'ok', lang: b.lang };
   c.executionCtx.waitUntil(onBooked(c.env, appt, true));
-  return c.json({ id, date: b.date, start: b.start, staff, service: b.service }, 201);
+  return c.json({ id, date: b.date, start: b.start, staff, service: b.service, deposit_cents: deposit }, 201);
 });
 
 /* ---------- Acesso do pessoal ---------- */
@@ -175,7 +178,7 @@ app.get('/staff/agenda', async (c) => {
   if (!isDate(date)) return bad(c, 'invalid');
   const me = c.get('staff');
   const admin = staffById(me)!.admin;
-  const sql = `SELECT id, date, start, staff, service, name, phone, note, source, status, lang, created_at, design_id,
+  const sql = `SELECT id, date, start, staff, service, name, phone, note, source, status, lang, created_at, design_id, deposit_cents, deposit,
                       EXISTS (SELECT 1 FROM photos p WHERE p.appointment_id = appointments.id) AS has_photo
                FROM appointments
                WHERE date = ? AND status <> 'cancel' ${admin ? '' : 'AND staff = ?'} ORDER BY start`;
@@ -276,23 +279,31 @@ const PatchIn = z.object({
   date: z.string().refine(isDate).optional(),
   start: z.number().int().optional(),
   staff: z.string().optional(),
+  /** A administradora marca o sinal como recebido ou devolvido. */
+  deposit: z.enum(['pending', 'paid', 'refunded']).optional(),
 });
 
 /** Mudar o estado ou mover a marcação (outro dia, hora ou profissional). */
 app.patch('/staff/appointments/:id', adminOnly, async (c) => {
   const p = PatchIn.safeParse(await c.req.json().catch(() => null));
   if (!p.success) return bad(c, 'invalid');
-  const cur = await c.env.DB.prepare(`SELECT * FROM appointments WHERE id = ?`).bind(c.req.param('id')).first<Appt>();
+  const cur = await c.env.DB.prepare(`SELECT * FROM appointments WHERE id = ?`).bind(c.req.param('id')).first<Appt & { deposit: DepositState; deposit_cents: number }>();
   if (!cur) return bad(c, 'not_found', 404);
   const next = { ...cur, ...p.data };
+  // Ao cancelar: sinal pago -> devolver (24 h antes ou mais) ou fica com o salão.
+  if (next.status === 'cancel' && cur.status !== 'cancel') next.deposit = depositAfterCancel(cur.deposit, cur.date, cur.start);
+  // Desfazer o cancelamento: o sinal volta ao que era.
+  if (cur.status === 'cancel' && next.status !== 'cancel' && !p.data.deposit) {
+    next.deposit = cur.deposit === 'refund' || cur.deposit === 'kept' ? 'paid' : cur.deposit === 'none' && cur.deposit_cents ? 'pending' : cur.deposit;
+  }
   const moved = next.date !== cur.date || next.start !== cur.start || next.staff !== cur.staff;
   if (moved) {
     const err = validSlot(next);
     if (err) return bad(c, err);
   }
   try {
-    await c.env.DB.prepare(`UPDATE appointments SET status = ?, date = ?, start = ?, staff = ? WHERE id = ?`)
-      .bind(next.status, next.date, next.start, next.staff, cur.id)
+    await c.env.DB.prepare(`UPDATE appointments SET status = ?, date = ?, start = ?, staff = ?, deposit = ? WHERE id = ?`)
+      .bind(next.status, next.date, next.start, next.staff, next.deposit, cur.id)
       .run();
   } catch (e) {
     if (isConflict(e)) return bad(c, 'taken', 409);
@@ -300,7 +311,7 @@ app.patch('/staff/appointments/:id', adminOnly, async (c) => {
   }
   if (next.status === 'cancel' && cur.status !== 'cancel') c.executionCtx.waitUntil(onChanged(c.env, next, 'cancelled'));
   else if (moved && next.status !== 'cancel') c.executionCtx.waitUntil(onChanged(c.env, next, 'moved'));
-  return c.json({ ok: true });
+  return c.json({ ok: true, deposit: next.deposit });
 });
 
 app.notFound((c) => bad(c, 'not_found', 404));
