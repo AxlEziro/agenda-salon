@@ -2,7 +2,7 @@
 
 Agenda de horários do Trendy Style (Brasil): unhas, sobrancelhas e cílios. As clientes agendam pela web, e a Yinalvis, dona e única profissional, gere a agenda num painel com PIN. Em português (padrão) e espanhol.
 
-**Estado:** publicada em https://agenda.trendy-style.workers.dev. Avisos por WhatsApp já programados, à espera do número novo e das credenciais da Meta (ver [docs/whatsapp.md](docs/whatsapp.md)).
+**Estado:** publicada em https://agenda.trendy-style.workers.dev. Cada push para `main` é publicado automaticamente pelo Cloudflare Workers Builds (build `npm run build`, deploy `npm run deploy:ci`, que aplica as migrações antes). Avisos às clientes por WhatsApp, por enquanto manuais (botões no painel).
 
 ## O que já faz
 
