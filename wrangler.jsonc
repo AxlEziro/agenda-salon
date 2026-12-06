@@ -15,8 +15,8 @@
       "migrations_dir": "migrations"
     }
   ],
-  // Todos os dias às 13:00 UTC = 10:00 em São Paulo.
-  "triggers": { "crons": ["0 13 * * *"] },
+  // Avisos automáticos desligados por agora (envio manual pelo painel).
+  // Para ligar: "triggers": { "crons": ["0 13 * * *"] } (13:00 UTC = 10:00 em São Paulo).
   "vars": {
     // Preencher com o "Phone number ID" do número novo (Meta > WhatsApp > API Setup). Não é segredo.
     "WHATSAPP_PHONE_NUMBER_ID": "",

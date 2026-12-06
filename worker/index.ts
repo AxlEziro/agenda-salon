@@ -129,7 +129,7 @@ app.get('/staff/agenda', async (c) => {
   if (!isDate(date)) return bad(c, 'invalid');
   const me = c.get('staff');
   const admin = staffById(me)!.admin;
-  const sql = `SELECT id, date, start, staff, service, name, phone, note, source, status, created_at FROM appointments
+  const sql = `SELECT id, date, start, staff, service, name, phone, note, source, status, lang, created_at FROM appointments
                WHERE date = ? AND status <> 'cancel' ${admin ? '' : 'AND staff = ?'} ORDER BY start`;
   const st = c.env.DB.prepare(sql);
   const r = await (admin ? st.bind(date) : st.bind(date, me)).all();

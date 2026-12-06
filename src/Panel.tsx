@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { SERVICES, STAFF, serviceById, staffById } from '../shared/catalog';
+import { whatsappLink, type MessageKind } from '../shared/messages';
 import { addDays, hm, openHours, salonNow, slotStarts } from '../shared/time';
 import { api, ApiError, session, type Appointment } from './api';
 import { cap, longDate, useT, type Dict } from './i18n';
@@ -71,17 +72,20 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [recent, setRecent] = useState<Appointment[]>([]);
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
+  const [toast, setToast] = useState<{ msg: string; undo?: () => void; link?: string | null } | null>(null);
+  const [tomorrowAppts, setTomorrowAppts] = useState<Appointment[]>([]);
+  const tomorrow = addDays(today, 1);
 
   const load = useCallback(() => {
     api.agenda(date).then(setAppts, () => setAppts([]));
     api.recent().then(setRecent, () => setRecent([]));
-  }, [date]);
+    if (admin) api.agenda(tomorrow).then(setTomorrowAppts, () => setTomorrowAppts([]));
+  }, [date, admin, tomorrow]);
   useEffect(load, [load]);
 
   useEffect(() => {
     if (!toast) return;
-    const id = setTimeout(() => setToast(null), 6000);
+    const id = setTimeout(() => setToast(null), 12000);
     return () => clearTimeout(id);
   }, [toast]);
 
@@ -96,6 +100,7 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
     load();
     setToast({
       msg: `${a.name}: ${t.statuses[status]}`,
+      link: status === 'cancel' ? whatsappLink('cancelled', a) : null,
       undo: () => api.update(a.id, { status: prev }).then(load, () => setToast({ msg: t.errSlotTaken })),
     });
   }
@@ -160,6 +165,7 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
               <p className="note">{t.noRecent}</p>
             )}
           </div>
+          {admin && <Reminders appts={tomorrowAppts} />}
           <div className="card">
             <h3>{t.howTo}</h3>
             <p className="note" style={{ margin: 0 }}>{admin ? t.howAdmin : t.howViewer}</p>
@@ -171,12 +177,13 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
         <NewDialog date={date} staff={dialog.staff} start={dialog.start} onClose={() => setDialog(null)} onSaved={(d) => { setDialog(null); setDate(d); load(); }} />
       )}
       {dialog?.kind === 'appt' && (
-        <ApptDialog a={dialog.a} admin={admin} onClose={() => setDialog(null)} onStatus={setStatus} onMoved={() => { setDialog(null); load(); }} />
+        <ApptDialog a={dialog.a} admin={admin} onClose={() => setDialog(null)} onStatus={setStatus} onMoved={(m) => { setDialog(null); load(); setToast({ msg: `${m.name}: ${hm(m.start)}`, link: whatsappLink('moved', m) }); }} />
       )}
       {toast && (
         <div className="toast" role="status">
           <span>{toast.msg}</span>
-          {toast.undo && <button onClick={() => { toast.undo!(); setToast(null); }}>{lang === 'pt' ? 'Desfazer' : 'Deshacer'}</button>}
+          {toast.link && <a className="tlink" href={toast.link} target="_blank" rel="noopener noreferrer" onClick={() => setToast(null)}>{t.waNotify}</a>}
+          {toast.undo && <button onClick={() => { toast.undo!(); setToast(null); }}>{t.undo}</button>}
         </div>
       )}
     </>
@@ -290,7 +297,7 @@ function NewDialog({ date: d0, staff: s0, start: t0, onClose, onSaved }: { date:
 }
 
 function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
-  a: Appointment; admin: boolean; onClose: () => void; onStatus: (a: Appointment, s: Appointment['status']) => void; onMoved: () => void;
+  a: Appointment; admin: boolean; onClose: () => void; onStatus: (a: Appointment, s: Appointment['status']) => void; onMoved: (a: Appointment) => void;
 }) {
   const { t, lang } = useT();
   const [moving, setMoving] = useState(false);
@@ -304,7 +311,7 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
     e.preventDefault();
     try {
       await api.update(a.id, { date, start, staff });
-      onMoved();
+      onMoved({ ...a, date, start, staff });
     } catch (x) {
       setErr(errText(t, x));
     }
@@ -322,6 +329,7 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
         <dt>{t.status}</dt><dd>{t.statuses[a.status]}</dd>
         {a.note && <><dt>{t.note}</dt><dd>{a.note}</dd></>}
       </dl>
+      {admin && <WaButtons a={a} />}
       {admin && !moving && (
         <>
           <div className="row">
@@ -360,5 +368,67 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
       )}
       <div className="row"><button className="btn ghost" onClick={onClose}>{t.close}</button></div>
     </Modal>
+  );
+}
+
+/** Botões que abrem o WhatsApp com a mensagem pronta para a cliente (envio manual). */
+function WaButtons({ a }: { a: Appointment }) {
+  const { t } = useT();
+  const link = (k: MessageKind) => whatsappLink(k, a);
+  if (!link('confirmation')) return <p className="note">{t.waNoPhone}</p>;
+  return (
+    <>
+      <div className="cat">{t.waTitle}</div>
+      <div className="row" style={{ marginTop: 0 }}>
+        <a className="btn wa" href={link('confirmation')!} target="_blank" rel="noopener noreferrer">{t.waConfirm}</a>
+        <a className="btn wa" href={link('reminder')!} target="_blank" rel="noopener noreferrer">{t.waReminder}</a>
+      </div>
+    </>
+  );
+}
+
+const SENT_KEY = 'agenda-reminders-sent';
+const loadSent = (): string[] => {
+  try { return JSON.parse(localStorage.getItem(SENT_KEY) ?? '[]'); } catch { return []; }
+};
+
+/** Lista das clientes de amanhã, cada uma com o lembrete pronto a enviar. */
+function Reminders({ appts }: { appts: Appointment[] }) {
+  const { t, lang } = useT();
+  const [sent, setSent] = useState<string[]>(loadSent);
+  const mark = (id: string) => {
+    const next = [...new Set([...sent, id])].slice(-200);
+    setSent(next);
+    try { localStorage.setItem(SENT_KEY, JSON.stringify(next)); } catch { /* sem armazenamento */ }
+  };
+  const list = appts.filter((a) => a.status === 'ok');
+  return (
+    <div className="card">
+      <h3>{t.remindersTitle}</h3>
+      {list.length ? (
+        <>
+          <p className="note">{t.remindersHint}</p>
+          <ul className="list">
+            {list.map((a) => {
+              const href = whatsappLink('reminder', a);
+              return (
+                <li key={a.id}>
+                  <time>{hm(a.start)}</time>
+                  <span>
+                    {href ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer" onClick={() => mark(a.id)}>{a.name}</a>
+                    ) : a.name}
+                    {sent.includes(a.id) && <small> · ✓ {t.sent}</small>}
+                    <br /><small>{serviceById(a.service)?.name[lang]}{href ? '' : ` · ${t.waNoPhone}`}</small>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
+        <p className="note" style={{ margin: 0 }}>{t.remindersNone}</p>
+      )}
+    </div>
   );
 }

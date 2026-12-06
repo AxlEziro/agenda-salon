@@ -9,6 +9,7 @@ export interface Appointment {
   note: string;
   source: 'web' | 'salon';
   status: 'ok' | 'done' | 'miss' | 'cancel';
+  lang?: string;
   created_at: string;
 }
 export interface FreeSlot {
