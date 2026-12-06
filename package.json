@@ -12,7 +12,8 @@
     "db:migrate:local": "wrangler d1 migrations apply agenda --local",
     "db:migrate:remote": "wrangler d1 migrations apply agenda --remote",
     "pin": "node scripts/pin.mjs",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler d1 migrations apply agenda --remote && wrangler deploy",
+    "deploy:ci": "wrangler d1 migrations apply agenda --remote && wrangler deploy"
   },
   "dependencies": {
     "hono": "^4.13.23",
