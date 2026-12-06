@@ -8,7 +8,7 @@ Agenda de horários do salão Viviana Crispin (Brasil). As clientes agendam pela
 
 - **Agendamento público:** a cliente escolhe o serviço, a profissional (ou "sem preferência"), o dia e o horário, e deixa o nome e o WhatsApp. Não precisa de conta.
 - **Horário:** de terça a sábado, das 7:00 às 16:00, em blocos de 1 hora (suposição até termos as durações reais).
-  - Agendamentos online só a partir de 1 hora de antecedência e até 30 dias à frente.
+  - Agendamentos online só até a meia-noite da véspera (a partir de amanhã) e até 30 dias à frente. O próprio dia só pode ser marcado pela Viviana no painel.
   - Duas pessoas nunca ficam com o mesmo horário da mesma profissional: a base de dados impede, mesmo se agendarem ao mesmo tempo.
 - **Painel do salão:** a agenda do dia, com uma coluna por profissional.
   - **Viviana:** vê tudo, marca, move, cancela e marca como atendido ou como falta.

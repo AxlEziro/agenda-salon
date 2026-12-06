@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CATEGORIES, MAX_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
+import { CATEGORIES, MAX_DAYS_AHEAD, MIN_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
 import { addDays, hm, openHours, salonNow } from '../shared/time';
 import { api, ApiError, type FreeSlot } from './api';
 import { cap, longDate, useT } from './i18n';
 
 const firstOpen = (from: string) => {
-  for (let i = 0; i <= MAX_DAYS_AHEAD; i++) if (openHours(addDays(from, i))) return addDays(from, i);
+  for (let i = MIN_DAYS_AHEAD; i <= MAX_DAYS_AHEAD; i++) if (openHours(addDays(from, i))) return addDays(from, i);
   return from;
 };
 
@@ -40,7 +40,7 @@ export default function Booking() {
 
   const svc = service ? serviceById(service) : null;
   const pros = STAFF.filter((p) => !svc || svc.by.includes(p.id));
-  const days = Array.from({ length: MAX_DAYS_AHEAD + 1 }, (_, i) => addDays(today, i));
+  const days = Array.from({ length: MAX_DAYS_AHEAD - MIN_DAYS_AHEAD + 1 }, (_, i) => addDays(today, i + MIN_DAYS_AHEAD));
 
   function pickService(id: string) {
     setService(id);

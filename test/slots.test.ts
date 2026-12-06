@@ -43,9 +43,13 @@ describe('horários livres', () => {
     expect(freeSlots(TUE, 'mani', 'any', [], NOW)[0].staff).toEqual(['yi']);
   });
 
-  it('hoje exige pelo menos 1 hora de antecedência', () => {
-    const now = new Date('2026-12-08T13:10:00Z'); // terça 10:10 em São Paulo
-    expect(freeSlots(TUE, 'corte', 'any', [], now)[0].start).toBe(12 * 60);
+  it('não aceita reserva online para o próprio dia, só a partir de amanhã', () => {
+    const tueMorning = new Date('2026-12-08T09:30:00Z'); // terça 06:30 em São Paulo, antes de abrir
+    expect(freeSlots(TUE, 'corte', 'any', [], tueMorning)).toEqual([]);
+    const monLate = new Date('2026-12-08T02:59:00Z'); // segunda 23:59 em São Paulo
+    expect(freeSlots(TUE, 'corte', 'any', [], monLate)).toHaveLength(9);
+    const tueMidnight = new Date('2026-12-08T03:00:00Z'); // terça 00:00 em São Paulo
+    expect(freeSlots(TUE, 'corte', 'any', [], tueMidnight)).toEqual([]);
   });
 
   it('não aceita datas passadas nem a mais de 30 dias', () => {

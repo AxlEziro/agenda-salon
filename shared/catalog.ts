@@ -23,8 +23,8 @@ export const TIME_ZONE = 'America/Sao_Paulo';
 
 /** Cada horário ocupa um bloco fixo de 60 minutos (suposição até termos durações reais). */
 export const SLOT_MINUTES = 60;
-/** Antecedência mínima para reservar online, em minutos. */
-export const MIN_NOTICE_MINUTES = 60;
+/** Online só se reserva até à meia-noite da véspera: o primeiro dia possível é amanhã. */
+export const MIN_DAYS_AHEAD = 1;
 /** Até quantos dias à frente se pode reservar online. */
 export const MAX_DAYS_AHEAD = 30;
 
