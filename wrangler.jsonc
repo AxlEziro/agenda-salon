@@ -11,8 +11,7 @@
     {
       "binding": "DB",
       "database_name": "agenda",
-      // Substituir pelo id real depois de `wrangler d1 create agenda` (fase 4).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "68098852-6d9c-46c6-af09-123f92135be4",
       "migrations_dir": "migrations"
     }
   ],
