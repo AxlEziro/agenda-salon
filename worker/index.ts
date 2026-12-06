@@ -1,6 +1,6 @@
 import { Hono, type Context, type Next } from 'hono';
 import { z } from 'zod';
-import { MAX_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById } from '../shared/catalog';
+import { CATEGORIES, MAX_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
 import { isDate, salonNow, slotStarts } from '../shared/time';
 import { newToken, verifyPin } from './pin';
 import { onBooked, onChanged, runDaily, type Appt, type NotifyEnv } from './notify';
@@ -49,6 +49,8 @@ const BookingIn = z.object({
   lang: z.enum(['pt', 'es']).default('pt'),
   /** Foto opcional do design, como data URL JPEG/PNG/WebP já reduzida no navegador. */
   photo: z.string().max(1_400_000).optional(),
+  /** Ou um design da galeria do salão. */
+  design: z.string().uuid().optional(),
 });
 
 const MAX_PHOTO_BYTES = 1_000_000;
@@ -73,12 +75,16 @@ app.post('/bookings', async (c) => {
   if (!slot) return bad(c, 'taken', 409);
   const photo = b.photo ? decodePhoto(b.photo) : null;
   if (b.photo && !photo) return bad(c, 'photo');
+  if (b.design) {
+    const ok = await c.env.DB.prepare(`SELECT 1 FROM designs WHERE id = ? AND active = 1`).bind(b.design).first();
+    if (!ok) return bad(c, 'design');
+  }
   const staff = b.staff === 'any' ? pickStaff(slot.staff, taken)! : b.staff;
   const id = crypto.randomUUID();
   try {
     const insert = c.env.DB.prepare(
-      `INSERT INTO appointments (id, date, start, staff, service, name, phone, note, source, lang) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'web', ?)`,
-    ).bind(id, b.date, b.start, staff, b.service, b.name, b.phone, b.note, b.lang);
+      `INSERT INTO appointments (id, date, start, staff, service, name, phone, note, source, lang, design_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, ?)`,
+    ).bind(id, b.date, b.start, staff, b.service, b.name, b.phone, b.note, b.lang, b.design ?? null);
     if (photo) {
       // Na mesma transação: ou fica a marcação com a foto, ou nada.
       await c.env.DB.batch([
@@ -96,6 +102,25 @@ app.post('/bookings', async (c) => {
 });
 
 /* ---------- Acesso do pessoal ---------- */
+
+// ---------- Galeria de designs (pública para ver) ----------
+
+app.get('/designs', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, category, title FROM designs WHERE active = 1 ORDER BY created_at DESC`,
+  ).all<{ id: string; category: string; title: string }>();
+  return c.json({ designs: results });
+});
+
+app.get('/designs/:id', async (c) => {
+  const row = await c.env.DB.prepare(`SELECT mime, data FROM designs WHERE id = ?`)
+    .bind(c.req.param('id'))
+    .first<{ mime: string; data: ArrayBuffer | number[] }>();
+  if (!row) return bad(c, 'not_found', 404);
+  const bytes = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : new Uint8Array(row.data);
+  // O id muda a cada foto nova, por isso o navegador pode guardar a imagem muito tempo.
+  return new Response(bytes, { headers: { 'Content-Type': row.mime, 'Cache-Control': 'public, max-age=31536000, immutable' } });
+});
 
 app.post('/login', async (c) => {
   const p = z.object({ staff: z.string(), pin: z.string().regex(/^\d{4,6}$/) }).safeParse(await c.req.json().catch(() => null));
@@ -150,7 +175,7 @@ app.get('/staff/agenda', async (c) => {
   if (!isDate(date)) return bad(c, 'invalid');
   const me = c.get('staff');
   const admin = staffById(me)!.admin;
-  const sql = `SELECT id, date, start, staff, service, name, phone, note, source, status, lang, created_at,
+  const sql = `SELECT id, date, start, staff, service, name, phone, note, source, status, lang, created_at, design_id,
                       EXISTS (SELECT 1 FROM photos p WHERE p.appointment_id = appointments.id) AS has_photo
                FROM appointments
                WHERE date = ? AND status <> 'cancel' ${admin ? '' : 'AND staff = ?'} ORDER BY start`;
@@ -182,6 +207,29 @@ app.get('/staff/recent', async (c) => {
   const today = salonNow().date;
   const r = await (admin ? st.bind(today) : st.bind(today, me)).all();
   return c.json({ appointments: r.results });
+});
+
+const DesignIn = z.object({
+  category: z.enum(Object.keys(CATEGORIES) as [CategoryId, ...CategoryId[]]),
+  title: z.string().trim().max(60).default(''),
+  photo: z.string().max(1_400_000),
+});
+
+app.post('/staff/designs', adminOnly, async (c) => {
+  const parsed = DesignIn.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return bad(c, 'invalid');
+  const photo = decodePhoto(parsed.data.photo);
+  if (!photo) return bad(c, 'photo');
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(`INSERT INTO designs (id, category, title, mime, data, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(id, parsed.data.category, parsed.data.title, photo.mime, photo.bytes, Date.now())
+    .run();
+  return c.json({ id, category: parsed.data.category, title: parsed.data.title }, 201);
+});
+
+app.delete('/staff/designs/:id', adminOnly, async (c) => {
+  await c.env.DB.prepare(`UPDATE designs SET active = 0 WHERE id = ?`).bind(c.req.param('id')).run();
+  return c.json({ ok: true });
 });
 
 const ApptIn = z.object({

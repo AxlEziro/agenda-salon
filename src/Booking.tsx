@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { CATEGORIES, MAX_DAYS_AHEAD, MIN_DAYS_AHEAD, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
 import { addDays, hm, openHours, salonNow } from '../shared/time';
-import { api, ApiError, type FreeSlot } from './api';
+import { api, ApiError, designUrl, type Design, type FreeSlot } from './api';
 import { cap, longDate, useT } from './i18n';
 import { shrinkPhoto } from './photo';
 
@@ -25,6 +25,11 @@ export default function Booking() {
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [designs, setDesigns] = useState<Design[]>([]);
+  const [design, setDesign] = useState<string | null>(null);
+  const [refMode, setRefMode] = useState<'salon' | 'own'>('salon');
+
+  useEffect(() => { api.designs().then(setDesigns, () => setDesigns([])); }, []);
   const [err, setErr] = useState('');
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
@@ -42,6 +47,9 @@ export default function Booking() {
   }, [service, staff, date, reload]);
 
   const svc = service ? serviceById(service) : null;
+  // Designs do salão para a categoria do serviço escolhido.
+  const catDesigns = svc ? designs.filter((d) => d.category === svc.cat) : [];
+  const mode = catDesigns.length ? refMode : 'own';
   const pros = STAFF.filter((p) => !svc || svc.by.includes(p.id));
   // Com uma só profissional, o passo "Profissional" desaparece.
   const multi = STAFF.length > 1;
@@ -49,6 +57,7 @@ export default function Booking() {
 
   function pickService(id: string) {
     setService(id);
+    if (serviceById(id)!.cat !== svc?.cat) setDesign(null);
     setStart(null);
     if (staff !== 'any' && !serviceById(id)!.by.includes(staff)) setStaff('any');
   }
@@ -62,12 +71,13 @@ export default function Booking() {
     setErr('');
     setSending(true);
     try {
-      const r = await api.book({ service, staff, date, start, name: name.trim(), phone: phone.trim(), note: note.trim(), lang, ...(photo ? { photo } : {}) });
+      const r = await api.book({ service, staff, date, start, name: name.trim(), phone: phone.trim(), note: note.trim(), lang, ...(mode === 'own' && photo ? { photo } : {}), ...(mode === 'salon' && design ? { design } : {}) });
       setDone({ ...r, name: name.trim() });
-      setName(''); setPhone(''); setNote(''); setPhoto(null); setStart(null);
+      setName(''); setPhone(''); setNote(''); setPhoto(null); setDesign(null); setStart(null);
       setReload((n) => n + 1);
     } catch (x) {
       if (x instanceof ApiError && x.code === 'photo') setErr(t.errPhoto);
+      else if (x instanceof ApiError && x.code === 'design') { setErr(t.errDesign); setDesign(null); api.designs().then(setDesigns, () => {}); }
       else if (x instanceof ApiError && x.code === 'taken') {
         setErr(t.errTaken);
         setStart(null);
@@ -180,6 +190,25 @@ export default function Booking() {
               <label htmlFor="bo">{t.comment}</label>
               <textarea id="bo" placeholder={t.commentPh} value={note} onChange={(e) => setNote(e.target.value)} />
               <label htmlFor="bf">{t.photo}</label>
+              {catDesigns.length > 0 && (
+                <div className="seg" role="tablist">
+                  <button type="button" role="tab" aria-selected={mode === 'salon'} onClick={() => setRefMode('salon')}>{t.refSalon}</button>
+                  <button type="button" role="tab" aria-selected={mode === 'own'} onClick={() => setRefMode('own')}>{t.refOwn}</button>
+                </div>
+              )}
+              {mode === 'salon' ? (
+                <>
+                  <p className="hint">{t.refSalonHint}</p>
+                  <div className="gallery">
+                    {catDesigns.map((d) => (
+                      <button type="button" key={d.id} className="gpick" aria-pressed={design === d.id} onClick={() => setDesign(design === d.id ? null : d.id)}>
+                        <img src={designUrl(d.id)} alt={d.title || t.design} loading="lazy" />
+                        {d.title && <span>{d.title}</span>}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (<>
               <p className="hint">{t.photoHint}</p>
               {photo ? (
                 <div className="photo-prev">
@@ -195,6 +224,7 @@ export default function Booking() {
                   try { setPhoto(await shrinkPhoto(f)); setErr(''); } catch { setErr(t.errPhoto); } finally { setPhotoBusy(false); }
                 }} />
               )}
+              </>)}
               <button className="btn wide" disabled={!svc || start == null || sending || photoBusy}>{sending ? t.sending : t.confirm}</button>
               <p className="err" role="alert">{err}</p>
             </form>

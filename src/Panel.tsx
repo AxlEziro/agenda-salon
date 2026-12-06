@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { SERVICES, STAFF, serviceById, staffById } from '../shared/catalog';
+import { CATEGORIES, SERVICES, STAFF, serviceById, staffById, type CategoryId } from '../shared/catalog';
 import { whatsappLink, type MessageKind } from '../shared/messages';
 import { addDays, hm, openHours, salonNow, slotStarts } from '../shared/time';
-import { api, ApiError, session, type Appointment } from './api';
+import { api, ApiError, designUrl, session, type Appointment, type Design } from './api';
+import { shrinkPhoto } from './photo';
 import { cap, longDate, useT, type Dict } from './i18n';
 
 export default function Panel() {
@@ -62,7 +63,7 @@ const errText = (t: Dict, x: unknown) => {
   return ({ taken: t.errSlotTaken, not_offered: t.errNotOffered, closed: t.errClosed } as Record<string, string>)[code] ?? t.errServer;
 };
 
-type Dialog = { kind: 'new'; staff: string; start: number } | { kind: 'appt'; a: Appointment } | null;
+type Dialog = { kind: 'new'; staff: string; start: number } | { kind: 'appt'; a: Appointment } | { kind: 'designs' } | null;
 
 function Day({ me, onOut }: { me: string; onOut: () => void }) {
   const { t, lang } = useT();
@@ -166,6 +167,13 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
             )}
           </div>
           {admin && <Reminders appts={tomorrowAppts} />}
+          {admin && (
+            <div className="card">
+              <h3>{t.designsTitle}</h3>
+              <p className="note">{t.designsHint}</p>
+              <button className="btn ghost" onClick={() => setDialog({ kind: 'designs' })}>{t.designsManage}</button>
+            </div>
+          )}
           <div className="card">
             <h3>{t.howTo}</h3>
             <p className="note" style={{ margin: 0 }}>{admin ? t.howAdmin : t.howViewer}</p>
@@ -176,6 +184,7 @@ function Day({ me, onOut }: { me: string; onOut: () => void }) {
       {dialog?.kind === 'new' && (
         <NewDialog date={date} staff={dialog.staff} start={dialog.start} onClose={() => setDialog(null)} onSaved={(d) => { setDialog(null); setDate(d); load(); }} />
       )}
+      {dialog?.kind === 'designs' && <DesignsDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === 'appt' && (
         <ApptDialog a={dialog.a} admin={admin} onClose={() => setDialog(null)} onStatus={setStatus} onMoved={(m) => { setDialog(null); load(); setToast({ msg: `${m.name}: ${hm(m.start)}`, link: whatsappLink('moved', m) }); }} />
       )}
@@ -203,7 +212,7 @@ function Row({ start, staff, appts, admin, onOpen }: { start: number; staff: str
             {a ? (
               <button className={'ap ' + (a.status === 'done' ? 'done' : a.status === 'miss' ? 'miss' : '')} style={{ background: color }} onClick={() => onOpen({ kind: 'appt', a })}>
                 {a.source === 'web' && <span className="tag">{t.web}</span>}
-                <b>{a.has_photo ? '📷 ' : ''}{a.name}</b>
+                <b>{a.has_photo || a.design_id ? '📷 ' : ''}{a.name}</b>
                 {serviceById(a.service)?.name[lang]}
               </button>
             ) : admin ? (
@@ -226,6 +235,73 @@ function Modal({ children, onClose }: { children: React.ReactNode; onClose: () =
     <div className="ov" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dlg" role="dialog" aria-modal="true">{children}</div>
     </div>
+  );
+}
+
+function DesignsDialog({ onClose }: { onClose: () => void }) {
+  const { t, lang } = useT();
+  const cats = Object.keys(CATEGORIES) as CategoryId[];
+  const [cat, setCat] = useState<CategoryId>(cats[0]);
+  const [list, setList] = useState<Design[] | null>(null);
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const load = useCallback(() => api.designs().then(setList, () => setList([])), []);
+  useEffect(() => { load(); }, [load]);
+  const shown = (list ?? []).filter((d) => d.category === cat);
+
+  async function add(file: File) {
+    setBusy(true);
+    setErr('');
+    try {
+      await api.addDesign({ category: cat, title: title.trim(), photo: await shrinkPhoto(file) });
+      setTitle('');
+      await load();
+    } catch {
+      setErr(t.errPhoto);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    await api.removeDesign(id).catch(() => {});
+    load();
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <h3>{t.designsTitle}</h3>
+      <div className="seg" role="tablist">
+        {cats.map((c) => (
+          <button key={c} type="button" role="tab" aria-selected={c === cat} onClick={() => setCat(c)}>{CATEGORIES[c][lang]}</button>
+        ))}
+      </div>
+      <div className="row">
+        <input placeholder={t.designTitlePh} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} />
+        <label className={'btn' + (busy ? ' disabled' : '')}>
+          {busy ? t.sending : t.designAdd}
+          <input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) add(f);
+          }} />
+        </label>
+      </div>
+      <p className="err" role="alert">{err}</p>
+      {list && !shown.length && <p className="note">{t.designsEmpty}</p>}
+      <div className="gallery">
+        {shown.map((d) => (
+          <div key={d.id} className="gpick">
+            <img src={designUrl(d.id)} alt={d.title || t.design} loading="lazy" />
+            {d.title && <span>{d.title}</span>}
+            <button type="button" className="btn ghost small" onClick={() => remove(d.id)}>{t.designRemove}</button>
+          </div>
+        ))}
+      </div>
+      <button className="btn ghost wide" onClick={onClose}>{t.close}</button>
+    </Modal>
   );
 }
 
@@ -337,6 +413,12 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
         <dt>{t.status}</dt><dd>{t.statuses[a.status]}</dd>
         {a.note && <><dt>{t.note}</dt><dd>{a.note}</dd></>}
       </dl>
+      {a.design_id && (
+        <figure className="photo-prev">
+          <figcaption className="hint">{t.chosenDesign}</figcaption>
+          <a href={designUrl(a.design_id)} target="_blank" rel="noreferrer"><img src={designUrl(a.design_id)} alt={t.chosenDesign} /></a>
+        </figure>
+      )}
       {photoUrl && (
         <a className="photo-prev" href={photoUrl} target="_blank" rel="noreferrer">
           <img src={photoUrl} alt={t.photo} />
