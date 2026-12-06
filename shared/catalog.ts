@@ -1,7 +1,7 @@
 // Catálogo do salão. Na fase 3 isto passa para a base de dados e fica editável no painel.
 export type Lang = 'pt' | 'es';
 export type Text = Record<Lang, string>;
-export type CategoryId = 'hair' | 'color' | 'nails' | 'wax' | 'skin';
+export type CategoryId = 'nails' | 'brows' | 'lashes';
 
 export interface Staff {
   id: string;
@@ -18,7 +18,7 @@ export interface Service {
   by: string[];
 }
 
-export const SALON_NAME = 'Viviana Crispin';
+export const SALON_NAME = 'Trendy Style';
 export const TIME_ZONE = 'America/Sao_Paulo';
 
 /** Cada horário ocupa um bloco fixo de 60 minutos (suposição até termos durações reais). */
@@ -38,33 +38,24 @@ export const HOURS: Partial<Record<number, [number, number]>> = {
 };
 
 export const STAFF: Staff[] = [
-  { id: 'vi', name: 'Viviana', role: { pt: 'Cabelo, depilação e pele · dona', es: 'Peluquería, depilación y piel · dueña' }, color: '#b02e56', admin: true },
-  { id: 'my', name: 'Mayara', role: { pt: 'Cabelo e massoterapia', es: 'Peluquería y masoterapia' }, color: '#7a5c2e', admin: false },
-  { id: 'yi', name: 'Yinalvis', role: { pt: 'Unhas e sobrancelhas', es: 'Uñas y cejas' }, color: '#2f6f6c', admin: false },
+  { id: 'yi', name: 'Yinalvis', role: { pt: 'Unhas, sobrancelhas e cílios · dona', es: 'Uñas, cejas y pestañas · dueña' }, color: '#b02e56', admin: true },
 ];
 
 export const CATEGORIES: Record<CategoryId, Text> = {
-  hair: { pt: 'Cabelo', es: 'Peluquería' },
-  color: { pt: 'Coloração', es: 'Color' },
-  nails: { pt: 'Mãos e pés', es: 'Manos y pies' },
-  wax: { pt: 'Depilação', es: 'Depilación' },
-  skin: { pt: 'Estética', es: 'Estética' },
+  nails: { pt: 'Unhas', es: 'Uñas' },
+  brows: { pt: 'Sobrancelhas', es: 'Cejas' },
+  lashes: { pt: 'Cílios', es: 'Pestañas' },
 };
 
+// Lista de serviços provisória: confirmar com a Yinalvis os nomes exatos.
 export const SERVICES: Service[] = [
-  { id: 'corte', cat: 'hair', name: { pt: 'Corte', es: 'Corte' }, by: ['vi', 'my'] },
-  { id: 'sela', cat: 'hair', name: { pt: 'Selagem capilar', es: 'Sellante capilar' }, by: ['vi', 'my'] },
-  { id: 'color', cat: 'color', name: { pt: 'Coloração', es: 'Coloración' }, by: ['vi'] },
-  { id: 'luzes', cat: 'color', name: { pt: 'Luzes', es: 'Iluminaciones' }, by: ['vi'] },
-  { id: 'bala', cat: 'color', name: { pt: 'Balayage', es: 'Balayage' }, by: ['vi'] },
   { id: 'mani', cat: 'nails', name: { pt: 'Manicure', es: 'Manicura' }, by: ['yi'] },
   { id: 'pedi', cat: 'nails', name: { pt: 'Pedicure', es: 'Pedicura' }, by: ['yi'] },
   { id: 'manipedi', cat: 'nails', name: { pt: 'Manicure e pedicure', es: 'Manicura y pedicura' }, by: ['yi'] },
-  { id: 'deprosto', cat: 'wax', name: { pt: 'Depilação facial', es: 'Depilación de rostro' }, by: ['vi'] },
-  { id: 'depcorpo', cat: 'wax', name: { pt: 'Depilação corporal', es: 'Depilación de cuerpo' }, by: ['vi'] },
-  { id: 'sobr', cat: 'skin', name: { pt: 'Sobrancelhas', es: 'Cejas' }, by: ['yi'] },
-  { id: 'limp', cat: 'skin', name: { pt: 'Limpeza de pele', es: 'Limpieza de piel' }, by: ['vi'] },
-  { id: 'maso', cat: 'skin', name: { pt: 'Massoterapia', es: 'Masoterapia' }, by: ['my'] },
+  { id: 'sobr', cat: 'brows', name: { pt: 'Design de sobrancelhas', es: 'Diseño de cejas' }, by: ['yi'] },
+  { id: 'cilext', cat: 'lashes', name: { pt: 'Extensão de cílios', es: 'Extensión de pestañas' }, by: ['yi'] },
+  { id: 'cilman', cat: 'lashes', name: { pt: 'Manutenção de cílios', es: 'Mantenimiento de pestañas' }, by: ['yi'] },
+  { id: 'cillift', cat: 'lashes', name: { pt: 'Lifting de cílios', es: 'Lifting de pestañas' }, by: ['yi'] },
 ];
 
 export const staffById = (id: string) => STAFF.find((s) => s.id === id);

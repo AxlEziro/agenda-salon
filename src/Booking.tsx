@@ -40,6 +40,8 @@ export default function Booking() {
 
   const svc = service ? serviceById(service) : null;
   const pros = STAFF.filter((p) => !svc || svc.by.includes(p.id));
+  // Com uma só profissional, o passo "Profissional" desaparece.
+  const multi = STAFF.length > 1;
   const days = Array.from({ length: MAX_DAYS_AHEAD - MIN_DAYS_AHEAD + 1 }, (_, i) => addDays(today, i + MIN_DAYS_AHEAD));
 
   function pickService(id: string) {
@@ -103,7 +105,7 @@ export default function Booking() {
             </div>
           ))}
         </section>
-        <section className="step">
+        {multi && <section className="step">
           <h2><span>2</span> {t.stepStaff}</h2>
           <div className="chips">
             <button className="chip" aria-pressed={staff === 'any'} onClick={() => { setStaff('any'); setStart(null); }}>{t.any}</button>
@@ -113,9 +115,9 @@ export default function Booking() {
               </button>
             ))}
           </div>
-        </section>
+        </section>}
         <section className="step">
-          <h2><span>3</span> {t.stepDay}</h2>
+          <h2><span>{multi ? 3 : 2}</span> {t.stepDay}</h2>
           <div className="days">
             {days.map((d) => {
               const dd = new Date(d + 'T12:00:00Z');
@@ -131,7 +133,7 @@ export default function Booking() {
           </div>
         </section>
         <section className="step">
-          <h2><span>4</span> {t.stepTime}</h2>
+          <h2><span>{multi ? 4 : 3}</span> {t.stepTime}</h2>
           {!service ? (
             <div className="empty">{t.pickService}</div>
           ) : slots === null ? (
@@ -162,7 +164,7 @@ export default function Booking() {
             <h2>{t.yourBooking}</h2>
             <dl>
               <dt>{t.stepService}</dt><dd>{svc ? svc.name[lang] : '—'}</dd>
-              <dt>{t.with}</dt><dd>{staff === 'any' ? `${t.any}` : staffById(staff)!.name}</dd>
+              <dt>{t.with}</dt><dd>{!multi ? STAFF[0].name : staff === 'any' ? t.any : staffById(staff)!.name}</dd>
               <dt>{t.day}</dt><dd>{cap(longDate(t, lang, date))}</dd>
               <dt>{t.time}</dt><dd>{start != null ? hm(start) : '—'}</dd>
             </dl>

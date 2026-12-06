@@ -39,13 +39,13 @@ function Login({ onIn }: { onIn: (s: string) => void }) {
     <div className="card" style={{ maxWidth: 420 }}>
       <h3>{t.login}</h3>
       <p className="note">{t.loginText}</p>
-      <div className="chips">
+      {STAFF.length > 1 && <div className="chips">
         {STAFF.map((s) => (
           <button key={s.id} className="chip" aria-pressed={s.id === who} onClick={() => { setWho(s.id); setErr(''); }}>
             <i className="dot" style={{ background: s.color }} />{s.name}
           </button>
         ))}
-      </div>
+      </div>}
       <form onSubmit={submit}>
         <label htmlFor="pin">{t.pin}</label>
         <input id="pin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} autoFocus />
@@ -263,10 +263,12 @@ function NewDialog({ date: d0, staff: s0, start: t0, onClose, onSaved }: { date:
             </select>
           </div>
         </div>
+        {STAFF.length > 1 && <>
         <label htmlFor="ns">{t.stepStaff}</label>
         <select id="ns" value={staff} onChange={(e) => setStaff(e.target.value)}>
           {STAFF.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
+        </>}
         <label htmlFor="nv">{t.stepService}</label>
         <select id="nv" value={service} onChange={(e) => setService(e.target.value)}>
           {offered.map((s) => <option key={s.id} value={s.id}>{s.name[lang]}</option>)}
@@ -343,10 +345,12 @@ function ApptDialog({ a, admin, onClose, onStatus, onMoved }: {
               </select>
             </div>
           </div>
+          {STAFF.length > 1 && <>
           <label htmlFor="ms">{t.stepStaff}</label>
           <select id="ms" value={staff} onChange={(e) => setStaff(e.target.value)}>
             {STAFF.filter((s) => svc.by.includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
+          </>}
           <p className="err" role="alert">{err}</p>
           <div className="row">
             <button type="button" className="btn ghost" onClick={() => setMoving(false)}>{t.cancel}</button>

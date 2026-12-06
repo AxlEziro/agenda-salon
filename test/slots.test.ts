@@ -23,53 +23,50 @@ describe('horário do salão', () => {
 
 describe('horários livres', () => {
   it('mostra todos os horários quando o dia está vazio', () => {
-    const s = freeSlots(TUE, 'corte', 'any', [], NOW);
+    const s = freeSlots(TUE, 'mani', 'any', [], NOW);
     expect(s).toHaveLength(9);
-    expect(s[0].staff).toEqual(['vi', 'my']);
+    expect(s[0].staff).toEqual(['yi']);
   });
 
-  it('tira a profissional ocupada e mantém a outra', () => {
-    const s = freeSlots(TUE, 'corte', 'any', [{ staff: 'vi', start: 420 }], NOW);
-    expect(s[0]).toEqual({ start: 420, staff: ['my'] });
-  });
-
-  it('com preferência, some o horário se ela estiver ocupada', () => {
-    const s = freeSlots(TUE, 'corte', 'vi', [{ staff: 'vi', start: 420 }], NOW);
+  it('tira o horário já ocupado', () => {
+    const s = freeSlots(TUE, 'cilext', 'any', [{ staff: 'yi', start: 420 }], NOW);
     expect(s.find((x) => x.start === 420)).toBeUndefined();
+    expect(s).toHaveLength(8);
   });
 
-  it('não oferece profissional que não faz o serviço', () => {
+  it('não oferece profissional que não existe ou não faz o serviço', () => {
     expect(freeSlots(TUE, 'mani', 'vi', [], NOW)).toEqual([]);
-    expect(freeSlots(TUE, 'mani', 'any', [], NOW)[0].staff).toEqual(['yi']);
+    expect(freeSlots(TUE, 'corte', 'any', [], NOW)).toEqual([]);
   });
 
   it('não aceita reserva online para o próprio dia, só a partir de amanhã', () => {
     const tueMorning = new Date('2026-12-08T09:30:00Z'); // terça 06:30 em São Paulo, antes de abrir
-    expect(freeSlots(TUE, 'corte', 'any', [], tueMorning)).toEqual([]);
+    expect(freeSlots(TUE, 'mani', 'any', [], tueMorning)).toEqual([]);
     const monLate = new Date('2026-12-08T02:59:00Z'); // segunda 23:59 em São Paulo
-    expect(freeSlots(TUE, 'corte', 'any', [], monLate)).toHaveLength(9);
+    expect(freeSlots(TUE, 'mani', 'any', [], monLate)).toHaveLength(9);
     const tueMidnight = new Date('2026-12-08T03:00:00Z'); // terça 00:00 em São Paulo
-    expect(freeSlots(TUE, 'corte', 'any', [], tueMidnight)).toEqual([]);
+    expect(freeSlots(TUE, 'mani', 'any', [], tueMidnight)).toEqual([]);
   });
 
   it('não aceita datas passadas nem a mais de 30 dias', () => {
-    expect(freeSlots('2026-12-05', 'corte', 'any', [], NOW)).toEqual([]);
-    expect(freeSlots(addDays('2026-12-07', 32), 'corte', 'any', [], NOW)).toEqual([]);
+    expect(freeSlots('2026-12-05', 'mani', 'any', [], NOW)).toEqual([]);
+    expect(freeSlots(addDays('2026-12-07', 32), 'mani', 'any', [], NOW)).toEqual([]);
   });
 
   it('"sem preferência" escolhe quem tem menos marcações no dia', () => {
-    expect(pickStaff(['vi', 'my'], [{ staff: 'vi', start: 480 }])).toBe('my');
+    expect(pickStaff(['a', 'b'], [{ staff: 'a', start: 480 }])).toBe('b');
     expect(pickStaff([], [])).toBeNull();
   });
 });
 
 describe('catálogo e traduções', () => {
-  it('todos os serviços têm profissional', () => {
-    for (const s of SERVICES) expect(s.by.every((id) => STAFF.some((x) => x.id === id)) && s.by.length > 0).toBe(true);
+  it('só unhas, sobrancelhas e cílios, todos feitos pela Yinalvis', () => {
+    expect(new Set(SERVICES.map((s) => s.cat))).toEqual(new Set(['nails', 'brows', 'lashes']));
+    for (const s of SERVICES) expect(s.by).toEqual(['yi']);
   });
 
-  it('só a Viviana administra', () => {
-    expect(STAFF.filter((s) => s.admin).map((s) => s.id)).toEqual(['vi']);
+  it('a Yinalvis é a única profissional e administra a agenda', () => {
+    expect(STAFF.map((s) => [s.id, s.admin])).toEqual([['yi', true]]);
   });
 
   it('português e espanhol têm as mesmas chaves', () => {

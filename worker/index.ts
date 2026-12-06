@@ -121,7 +121,7 @@ app.post('/staff/logout', async (c) => {
 
 app.get('/staff/me', (c) => c.json({ staff: c.get('staff') }));
 
-/** Agenda de um dia. A Viviana vê todas; as outras só a própria. */
+/** Agenda de um dia. A administradora vê todas; as outras profissionais, se houver, só a própria. */
 app.get('/staff/agenda', async (c) => {
   const date = c.req.query('date') ?? '';
   if (!isDate(date)) return bad(c, 'invalid');
